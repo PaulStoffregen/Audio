@@ -114,6 +114,35 @@ bool goldenSpectrumStressesEveryBin()
     return true;
 }
 
+class Fft1024GoldenFixture
+{
+public:
+    Fft1024GoldenFixture()
+        : connected(normalConnection.connect(source, normal) == 0 &&
+              deferredConnection.connect(source, deferred) == 0)
+    {
+        FftBlockSource::initializePool(pool, 16);
+        normal.windowFunction(nullptr);
+        deferred.windowFunction(nullptr);
+    }
+
+    audio_block_t pool[16];
+    int16_t normalSpectrum[ComponentCount];
+    FftBlockSource source;
+    AudioAnalyzeFFT1024 normal;
+    AudioAnalyzeFFT1024Deferred deferred;
+    AudioConnection normalConnection;
+    AudioConnection deferredConnection;
+    bool connected;
+};
+
+Fft1024GoldenFixture &fixture()
+{
+    // AudioStream instances remain globally registered for firmware lifetime.
+    static Fft1024GoldenFixture instance;
+    return instance;
+}
+
 }
 
 FirmwareTestResult runFft1024GoldenTest()
@@ -121,21 +150,9 @@ FirmwareTestResult runFft1024GoldenTest()
     if (!goldenSpectrumStressesEveryBin()) {
         return {"GOLDEN_BIN_COVERAGE", nullptr, 0};
     }
-    audio_block_t pool[16];
-    int16_t normalSpectrum[ComponentCount];
+    Fft1024GoldenFixture &test = fixture();
+    if (!test.connected) return {"CONNECTION", nullptr, 0};
     const int16_t zeroBlock[AUDIO_BLOCK_SAMPLES] = {};
-    FftBlockSource::initializePool(pool, 16);
-    FftBlockSource source;
-    AudioAnalyzeFFT1024 normal;
-    AudioAnalyzeFFT1024Deferred deferred;
-    normal.windowFunction(nullptr);
-    deferred.windowFunction(nullptr);
-    AudioConnection normalConnection;
-    AudioConnection deferredConnection;
-    if (normalConnection.connect(source, normal) != 0 ||
-            deferredConnection.connect(source, deferred) != 0) {
-        return {"CONNECTION", nullptr, 0};
-    }
 
     ErrorMetrics normalPython;
     ErrorMetrics deferredPython;
@@ -152,22 +169,26 @@ FirmwareTestResult runFft1024GoldenTest()
                 FFT1024GoldenFrameCount * FFT1024GoldenLength
             ? FFT1024GoldenInput + sampleOffset
             : zeroBlock;
-        if (!source.emit(samples)) return {"ALLOCATE", nullptr, 0};
-        normal.update();
-        deferred.update();
+        if (!test.source.emit(samples)) return {"ALLOCATE", nullptr, 0};
+        test.normal.update();
+        test.deferred.update();
 
-        if (normal.available()) {
+        if (test.normal.available()) {
             if (((block + 1) & 7) == 0 &&
                     normalFrame < FFT1024GoldenFrameCount) {
                 compareNormalFrame(
-                    normal, normalFrame++, normalSpectrum, normalPython);
+                    test.normal,
+                    normalFrame++,
+                    test.normalSpectrum,
+                    normalPython);
             }
         }
-        if (deferred.available() && deferredFrame < FFT1024GoldenFrameCount) {
+        if (test.deferred.available() &&
+                deferredFrame < FFT1024GoldenFrameCount) {
             compareDeferredFrame(
-                deferred,
+                test.deferred,
                 deferredFrame++,
-                normalSpectrum,
+                test.normalSpectrum,
                 deferredPython,
                 normalDeferred);
         }

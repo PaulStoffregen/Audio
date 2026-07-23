@@ -1,5 +1,6 @@
 import argparse
 import os
+import subprocess
 import time
 from pathlib import Path
 
@@ -12,9 +13,11 @@ from test_runner import build_target, find_pio, load_targets, project_directory
 DEFAULT_READY_TIMEOUT_SECONDS = 30.0
 DEFAULT_TEST_TIMEOUT_SECONDS = 120.0
 SERIAL_RETRY_SECONDS = 0.25
+UPLOAD_RETRY_COUNT = 3
+UPLOAD_RETRY_SECONDS = 1.0
 
 
-def detect_serial_port(config: dict) -> str:
+def detect_serial_port(config: dict, required: bool = True) -> str | None:
     vid = int(config["hil_usb_vid"], 0)
     pid = int(config["hil_usb_pid"], 0)
     matches = sorted(
@@ -24,6 +27,8 @@ def detect_serial_port(config: dict) -> str:
     )
     usb_id = f"{vid:04X}:{pid:04X}"
     if not matches:
+        if not required:
+            return None
         raise RuntimeError(
             f"No USB serial port found for {usb_id}; "
             "use --port or TEENSY_HIL_PORT to override")
@@ -51,12 +56,21 @@ def read_until(serial_port, expected: str, timeout_seconds: float) -> list[str]:
     raise TimeoutError(f"Timed out waiting for {expected!r}; received: {lines!r}")
 
 
-def open_serial_port(port: str, timeout_seconds: float):
+def open_serial_port(
+    config: dict,
+    port_override: str | None,
+    timeout_seconds: float,
+):
     deadline = time.monotonic() + timeout_seconds
     last_error = None
     while time.monotonic() < deadline:
+        port = port_override or detect_serial_port(config, required=False)
+        if not port:
+            last_error = "matching USB serial device is not enumerated"
+            time.sleep(SERIAL_RETRY_SECONDS)
+            continue
         try:
-            return serial.Serial(port, 115200, timeout=SERIAL_RETRY_SECONDS)
+            return serial.Serial(port, 115200, timeout=SERIAL_RETRY_SECONDS), port
         except serial.SerialException as error:
             last_error = error
             time.sleep(SERIAL_RETRY_SECONDS)
@@ -69,26 +83,39 @@ def run_target(
     config: dict,
     pio: Path,
     project_dir: Path,
-    port: str,
+    port_override: str | None,
     ready_timeout_seconds: float,
     test_timeout_seconds: float,
 ) -> None:
     environment = config["platformio_environment"]
-    build_target(
-        pio,
-        project_dir,
-        environment,
-        [
-            "-t",
-            "upload",
-            "--upload-port",
-            port,
-        ],
-    )
+    for attempt in range(1, UPLOAD_RETRY_COUNT + 1):
+        upload_arguments = ["-t", "upload"]
+        initial_port = port_override or detect_serial_port(config, required=False)
+        if initial_port:
+            upload_arguments.extend(["--upload-port", initial_port])
+        else:
+            print(
+                "No matching USB serial port before upload; "
+                "using Teensy bootloader detection")
+        try:
+            build_target(pio, project_dir, environment, upload_arguments)
+            break
+        except subprocess.CalledProcessError:
+            if attempt == UPLOAD_RETRY_COUNT:
+                raise
+            print(
+                f"Upload attempt {attempt}/{UPLOAD_RETRY_COUNT} failed; "
+                "retrying")
+            time.sleep(UPLOAD_RETRY_SECONDS)
 
     ready_sentinel = config["hil_ready_sentinel"]
     success_sentinel = config["success_sentinel"]
-    with open_serial_port(port, ready_timeout_seconds) as serial_port:
+    serial_port, port = open_serial_port(
+        config,
+        port_override,
+        ready_timeout_seconds,
+    )
+    with serial_port:
         serial_port.reset_input_buffer()
         read_until(serial_port, ready_sentinel, ready_timeout_seconds)
         serial_port.write(b"RUN\n")
@@ -129,9 +156,7 @@ def main() -> int:
         parser.error("timeouts must be greater than zero")
 
     target_config = targets[args.target]
-    port = args.port or os.environ.get("TEENSY_HIL_PORT")
-    if not port:
-        port = detect_serial_port(target_config)
+    port_override = args.port or os.environ.get("TEENSY_HIL_PORT")
 
     pio = find_pio()
     run_target(
@@ -139,7 +164,7 @@ def main() -> int:
         target_config,
         pio,
         project_dir,
-        port,
+        port_override,
         args.ready_timeout,
         args.test_timeout,
     )

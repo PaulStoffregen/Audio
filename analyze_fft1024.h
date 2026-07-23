@@ -46,12 +46,19 @@ extern const int16_t AudioWindowCosine1024[];
 extern const int16_t AudioWindowTukey1024[];
 }
 
+class FFT1024GoldenTestAccess;
+
 class AudioAnalyzeFFT1024 : public AudioStream
 {
 public:
+	static const uint16_t FFTLength = 1024;
+	static const uint16_t OutputBinCount = FFTLength / 2;
+	static const uint8_t BlockCount = FFTLength / AUDIO_BLOCK_SAMPLES;
+	static const uint8_t HopBlockCount = BlockCount / 2;
+
 	AudioAnalyzeFFT1024() : AudioStream(1, inputQueueArray),
-	  window(AudioWindowHanning1024), state(0), outputflag(false) {
-		arm_cfft_radix4_init_q15(&fft_inst, 1024, 0, 1);
+	  window(AudioWindowHanning1024), state(0), windowChanged(false), outputflag(false) {
+		init();
 	}
 	bool available() {
 		if (outputflag == true) {
@@ -61,7 +68,7 @@ public:
 		return false;
 	}
 	float read(unsigned int binNumber) {
-		if (binNumber > 511) return 0.0;
+		if (binNumber >= OutputBinCount) return 0.0;
 		return (float)(output[binNumber]) * (1.0f / 16384.0f);
 	}
 	float read(unsigned int binFirst, unsigned int binLast) {
@@ -70,8 +77,8 @@ public:
 			binLast = binFirst;
 			binFirst = tmp;
 		}
-		if (binFirst > 511) return 0.0;
-		if (binLast > 511) binLast = 511;
+		if (binFirst >= OutputBinCount) return 0.0;
+		if (binLast >= OutputBinCount) binLast = OutputBinCount - 1;
 		uint32_t sum = 0;
 		do {
 			sum += output[binFirst++];
@@ -82,22 +89,26 @@ public:
 		// not implemented yet (may never be, 86 Hz output rate is ok)
 	}
 	void windowFunction(const int16_t *w) {
+		if (state != 0) windowChanged = true;
 		window = w;
 	}
 	virtual void update(void);
-	uint16_t output[512] __attribute__ ((aligned (4)));
+	uint16_t output[OutputBinCount] __attribute__ ((aligned (4)));
 private:
 	void init(void);
 	const int16_t *window;
-	audio_block_t *blocklist[8];
-	int16_t buffer[2048] __attribute__ ((aligned (4)));
+	audio_block_t *blocklist[BlockCount];
+	int16_t input[FFTLength] __attribute__ ((aligned (4)));
+	int16_t buffer[FFTLength * 2] __attribute__ ((aligned (4)));
 	//uint32_t sum[512];
 	//uint8_t count;
 	uint8_t state;
+	bool windowChanged;
 	//uint8_t naverage;
 	volatile bool outputflag;
 	audio_block_t *inputQueueArray[1];
-	arm_cfft_radix4_instance_q15 fft_inst;
+	arm_rfft_instance_q15 fft_inst;
+	friend class FFT1024GoldenTestAccess;
 };
 
 #endif

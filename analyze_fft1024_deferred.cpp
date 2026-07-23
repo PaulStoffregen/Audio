@@ -1,0 +1,222 @@
+/* Audio Library for Teensy 3.X
+ * Copyright (c) 2014, Paul Stoffregen, paul@pjrc.com
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ */
+
+#include "analyze_fft1024_deferred.h"
+
+#include "data_rfft.h"
+#include "sqrt_integer.h"
+#include "utility/dspinst.h"
+#include "utility/rfft_q15.h"
+
+namespace {
+
+constexpr float OutputScale = 0x1p-14f;
+
+int16_t saturateQ15(int32_t value)
+{
+	if (value > 32767) return 32767;
+	if (value < -32768) return -32768;
+	return value;
+}
+
+}
+
+AudioAnalyzeFFT1024Deferred::AudioAnalyzeFFT1024Deferred()
+	: AudioStream(1, inputQueueArray),
+	  window(AudioWindowHanning1024), captureWindow(AudioWindowHanning1024),
+	  captureBank(0), processBank(1), spectrumWriteBank(0),
+	  spectrumCombineBank(1), captureBlock(0), processedSubFFTs(0),
+	  combinedBins(0), processing(false), combining(false), outputState(0)
+{
+#if AUDIO_FFT1024_DEFERRED_BLOCKS_PER_SUBFFT == 1
+	AudioRFFTQ15Init(subFftInstance, AudioRFFTQ15Config128);
+#elif AUDIO_FFT1024_DEFERRED_BLOCKS_PER_SUBFFT == 2
+	AudioRFFTQ15Init(subFftInstance, AudioRFFTQ15Config256);
+#elif AUDIO_FFT1024_DEFERRED_BLOCKS_PER_SUBFFT == 4
+	AudioRFFTQ15Init(subFftInstance, AudioRFFTQ15Config512);
+#endif
+}
+
+bool AudioAnalyzeFFT1024Deferred::available()
+{
+	const uint8_t state = outputState;
+	if (state & OutputAvailableMask) {
+		outputState = state & ~OutputAvailableMask;
+		return true;
+	}
+	return false;
+}
+
+float AudioAnalyzeFFT1024Deferred::read(unsigned int binNumber)
+{
+	if (binNumber >= OutputBinCount) return 0.0;
+	return (float)output[binNumber] * OutputScale;
+}
+
+float AudioAnalyzeFFT1024Deferred::read(unsigned int binFirst,
+	unsigned int binLast)
+{
+	if (binFirst > binLast) {
+		const unsigned int temporary = binFirst;
+		binFirst = binLast;
+		binLast = temporary;
+	}
+	if (binFirst >= OutputBinCount) return 0.0;
+	if (binLast >= OutputBinCount) binLast = OutputBinCount - 1;
+	uint32_t sum = 0;
+	do {
+		sum += output[binFirst++];
+	} while (binFirst <= binLast);
+	return (float)sum * OutputScale;
+}
+
+void AudioAnalyzeFFT1024Deferred::windowFunction(const int16_t *newWindow)
+{
+	window = newWindow;
+	if (captureBlock == 0) captureWindow = newWindow;
+}
+
+void AudioAnalyzeFFT1024Deferred::capture(const audio_block_t *block)
+{
+	const uint16_t frameOffset = captureBlock * AUDIO_BLOCK_SAMPLES;
+	for (uint16_t i=0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		const uint16_t frameIndex = frameOffset + i;
+		const uint8_t lane = frameIndex & SubFFTCountMask;
+		const uint16_t laneIndex = frameIndex >> SubFFTCountShift;
+		int16_t sample = block->data[i];
+		if (captureWindow) {
+			sample = ((int32_t)sample * captureWindow[frameIndex]) >> 15;
+		}
+		samples[captureBank][lane * SubFFTLength + laneIndex] = sample;
+	}
+}
+
+void AudioAnalyzeFFT1024Deferred::processSubFFT(void)
+{
+	int16_t *source = samples[processBank] + processedSubFFTs * SubFFTLength;
+	arm_rfft_q15(&subFftInstance, source,
+		spectra[spectrumWriteBank][processedSubFFTs]);
+	processedSubFFTs++;
+	if (processedSubFFTs == SubFFTCount) {
+		processing = false;
+		spectrumCombineBank = spectrumWriteBank;
+		spectrumWriteBank ^= 1;
+		combinedBins = 0;
+		combining = true;
+	}
+}
+
+inline __attribute__((always_inline))
+void AudioAnalyzeFFT1024Deferred::twiddle(uint16_t index,
+	int16_t &cosine, int16_t &sine) const
+{
+	const bool negate = (index & OutputBinCount) != 0;
+	const uint16_t compactIndex = index & (OutputBinCount - 1);
+	const uint16_t coefficientIndex = compactIndex * 2;
+	int32_t cosineValue =
+		(int32_t)AudioRFFTRealCoefB1024[coefficientIndex + 1] -
+		AudioRFFTRealCoefA1024[coefficientIndex + 1];
+	int32_t sineValue =
+		(int32_t)AudioRFFTRealCoefB1024[coefficientIndex] -
+		AudioRFFTRealCoefA1024[coefficientIndex];
+	if (negate) {
+		cosineValue = -cosineValue;
+		sineValue = -sineValue;
+	}
+	cosine = saturateQ15(cosineValue);
+	sine = saturateQ15(sineValue);
+}
+
+inline __attribute__((always_inline))
+uint32_t AudioAnalyzeFFT1024Deferred::combineComplexBin(uint8_t spectrumBank,
+	uint16_t bin) const
+{
+	const uint16_t subBin = bin & SubFFTLengthMask;
+	int32_t real = 0;
+	int32_t imaginary = 0;
+	for (uint8_t lane=0; lane < SubFFTCount; lane++) {
+		const uint32_t laneValue = reinterpret_cast<const uint32_t *>(
+			spectra[spectrumBank][lane])[subBin];
+		int16_t cosine;
+		int16_t sine;
+		twiddle((bin * lane) & FFTLengthMask, cosine, sine);
+		const uint32_t twiddleValue =
+			(uint16_t)cosine | ((uint32_t)(uint16_t)sine << 16);
+		real += multiply_16tx16t_add_16bx16b(
+			laneValue, twiddleValue) >> 15;
+		imaginary += multiply_16bx16t_subtract_16tx16b(
+			twiddleValue, laneValue) >> 15;
+	}
+	real = (real + ((real >> 31) & SubFFTCountMask)) >>
+		SubFFTCountShift;
+	imaginary = (imaginary +
+		((imaginary >> 31) & SubFFTCountMask)) >> SubFFTCountShift;
+	return (uint16_t)real | ((uint32_t)(uint16_t)imaginary << 16);
+}
+
+uint32_t AudioAnalyzeFFT1024Deferred::outputComplexBinForTest(
+	uint16_t bin) const
+{
+	return combineComplexBin(outputState >> OutputBankShift, bin);
+}
+
+void AudioAnalyzeFFT1024Deferred::combineSpectra(void)
+{
+	uint16_t endBin = combinedBins + BinsPerCombineStep;
+	if (endBin > OutputBinCount) endBin = OutputBinCount;
+	for (uint16_t bin=combinedBins; bin < endBin; bin++) {
+		const uint32_t complex = combineComplexBin(spectrumCombineBank, bin);
+		const int16_t real = complex;
+		const int16_t imaginary = complex >> 16;
+		const uint32_t magnitudeSquared = (uint32_t)(
+			(int64_t)real * real + (int64_t)imaginary * imaginary);
+		output[bin] = sqrt_uint32_approx(magnitudeSquared);
+	}
+	combinedBins = endBin;
+	if (combinedBins == OutputBinCount) {
+		combining = false;
+		outputState = OutputAvailableMask |
+			(spectrumCombineBank << OutputBankShift);
+	}
+}
+
+void AudioAnalyzeFFT1024Deferred::finishCaptureFrame(void)
+{
+	processBank = captureBank;
+	captureBank ^= 1;
+	captureBlock = 0;
+	processedSubFFTs = 0;
+	processing = true;
+	captureWindow = window;
+}
+
+void AudioAnalyzeFFT1024Deferred::update(void)
+{
+	audio_block_t *block = receiveReadOnly();
+	if (!block) return;
+
+#if defined(__ARM_ARCH_7EM__)
+	capture(block);
+	release(block);
+	captureBlock++;
+
+	if (combining) combineSpectra();
+	if (processing && (captureBlock & (BlocksPerSubFFT - 1)) == 0) {
+		processSubFFT();
+	}
+	if (captureBlock == FrameBlockCount) finishCaptureFrame();
+#else
+	release(block);
+#endif
+}
