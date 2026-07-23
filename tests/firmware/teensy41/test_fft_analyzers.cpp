@@ -2,6 +2,7 @@
 
 #include "../../../analyze_fft256.h"
 #include "../../../analyze_fft1024.h"
+#include "../../../analyze_fft1024_deferred.h"
 #include "test_fft_support.h"
 
 namespace {
@@ -38,8 +39,20 @@ public:
     }
 };
 
+class Fft1024DeferredAdapter : public AnalyzerAdapter<
+    AudioAnalyzeFFT1024Deferred>
+{
+public:
+    Fft1024DeferredAdapter()
+    {
+        analyzer.windowFunction(nullptr);
+    }
+};
+
 using Fft256Fixture = TeensyFftFixture<Fft256Adapter, 256, 128>;
 using Fft1024Fixture = TeensyFftFixture<Fft1024Adapter, 1024, 512>;
+using Fft1024DeferredFixture = TeensyFftFixture<
+    Fft1024DeferredAdapter, 1024, 512, 3>;
 
 Fft256Fixture &fft256Fixture()
 {
@@ -55,8 +68,16 @@ Fft1024Fixture &fft1024Fixture()
     return fixture;
 }
 
+Fft1024DeferredFixture &fft1024DeferredFixture()
+{
+    // AudioStream instances remain globally registered for firmware lifetime.
+    static Fft1024DeferredFixture fixture;
+    return fixture;
+}
+
 FirmwareCpuMetric Fft256Metrics[3];
 FirmwareCpuMetric Fft1024Metrics[3];
+FirmwareCpuMetric Fft1024DeferredMetrics[3];
 
 }
 
@@ -80,4 +101,16 @@ FirmwareTestResult runFft1024StressTest()
 {
     return runFirmwareFftStressTest(
         fft1024Fixture().testDriver(), Fft1024Metrics[0]);
+}
+
+FirmwareTestResult runFft1024DeferredTest()
+{
+    return runFirmwareFftTest(
+        fft1024DeferredFixture().testDriver(), Fft1024DeferredMetrics);
+}
+
+FirmwareTestResult runFft1024DeferredStressTest()
+{
+    return runFirmwareFftStressTest(
+        fft1024DeferredFixture().testDriver(), Fft1024DeferredMetrics[0]);
 }

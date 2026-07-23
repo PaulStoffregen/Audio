@@ -56,11 +56,13 @@ private:
     bool connected;
 };
 
-template<class AnalyzerAdapter, uint32_t SampleCount, uint32_t BinCount>
+template<class AnalyzerAdapter, uint32_t SampleCount, uint32_t BinCount,
+    uint8_t FrameRepeats = 1>
 class TeensyFftFixture
 {
 public:
-    TeensyFftFixture() : driver(source, analyzer, SampleCount, BinCount)
+    TeensyFftFixture() : driver(
+        source, analyzer, SampleCount, BinCount, FrameRepeats)
     {
         FftBlockSource::initializePool(pool, 12);
     }

@@ -13,6 +13,9 @@ const FirmwareTest Tests[] = {
     {"fft256_stress", runFft256StressTest, FirmwareTestPhysicalHardware},
     {"fft1024", runFft1024Test, FirmwareTestNone},
     {"fft1024_stress", runFft1024StressTest, FirmwareTestPhysicalHardware},
+    {"fft1024_deferred", runFft1024DeferredTest, FirmwareTestNone},
+    {"fft1024_deferred_stress", runFft1024DeferredStressTest,
+        FirmwareTestPhysicalHardware},
     {"fft1024_golden", runFft1024GoldenTest, FirmwareTestPhysicalHardware},
 };
 
