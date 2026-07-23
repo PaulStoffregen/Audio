@@ -1,0 +1,13 @@
+{
+  "targets": {
+    "teensy41": {
+      "platformio_environment": "teensy41",
+      "renode_script": "tests/renode/teensy.resc",
+      "common_platform": "tests/renode/platforms/teensy4-common.repl",
+      "board_platform": "tests/renode/platforms/teensy41.repl",
+      "entry_symbol": "renode_test_main",
+      "instruction_cycle_fallback": true,
+      "success_sentinel": "TEENSY_TESTS_OK"
+    }
+  }
+}

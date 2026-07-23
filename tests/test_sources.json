@@ -1,0 +1,17 @@
+{
+  "shared": [
+    "effect_fade.cpp",
+    "data_waveforms.c",
+    "tests/common/test_effect_fade.cpp",
+    "tests/common/test_fft.cpp"
+  ],
+  "firmware": [
+    "analyze_fft256.cpp",
+    "analyze_fft1024.cpp",
+    "analyze_fft1024_deferred.cpp",
+    "data_rfft.c",
+    "data_windows.c",
+    "utility/rfft_q15.cpp",
+    "utility/sqrt_integer.c"
+  ]
+}

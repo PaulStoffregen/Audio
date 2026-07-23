@@ -1,0 +1,21 @@
+:name: Teensy test suite
+:description: Loads a PlatformIO-built Teensy test suite and enters its retained test hook.
+
+$elf?=@.pio/build/teensy41/firmware.elf
+$itcm?=@.pio/build/teensy41/firmware.itcm.bin
+$data?=@.pio/build/teensy41/firmware.data.bin
+$commonPlatform?=@tests/renode/platforms/teensy4-common.repl
+$boardPlatform?=@tests/renode/platforms/teensy41.repl
+$entrySymbol?="renode_test_main"
+
+mach create "teensy-tests"
+machine LoadPlatformDescription $commonPlatform
+machine LoadPlatformDescription $boardPlatform
+
+sysbus LoadELF $elf
+sysbus LoadBinary $itcm 0x00000000
+sysbus LoadBinary $data 0x20000000
+sysbus WriteDoubleWord 0xE000ED88 0x00F00000
+sysbus.cpu SP 0x2007FFF0
+sysbus.cpu PC `sysbus GetSymbolAddress $entrySymbol`
+sysbus.cpu PerformanceInMips 600

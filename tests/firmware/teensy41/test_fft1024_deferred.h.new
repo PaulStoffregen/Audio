@@ -1,0 +1,8 @@
+#ifndef TESTS_FIRMWARE_TEENSY41_TEST_FFT1024_DEFERRED_H
+#define TESTS_FIRMWARE_TEENSY41_TEST_FFT1024_DEFERRED_H
+
+#include "test_registry.h"
+
+FirmwareTestResult runFft1024DeferredTest();
+
+#endif
