@@ -3,11 +3,13 @@
 
 #include <stdint.h>
 
-struct FftCycleCounts
+#include "test_metrics.h"
+
+struct FftCpuMetrics
 {
-    uint32_t sine;
-    uint32_t multisine;
-    uint32_t sawtooth;
+    CpuStatistics sine;
+    CpuStatistics multisine;
+    CpuStatistics sawtooth;
 };
 
 class FftTestDriver
@@ -17,12 +19,14 @@ public:
 
     virtual uint32_t sampleCount() const = 0;
     virtual uint32_t binCount() const = 0;
+    virtual uint32_t updatesPerTransform() const = 0;
     virtual bool transform(
         const int16_t *samples,
         float *bins,
-        uint32_t &cycles) = 0;
+        CpuStatistics &statistics) = 0;
 };
 
-const char *runFftTest(FftTestDriver &driver, FftCycleCounts &cycles);
+    const char *runFftTest(FftTestDriver &driver, FftCpuMetrics &metrics);
+    const char *runFftStressTest(FftTestDriver &driver, CpuStatistics &statistics);
 
 #endif

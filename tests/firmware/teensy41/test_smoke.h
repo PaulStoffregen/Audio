@@ -3,7 +3,7 @@
 
 #include "test_registry.h"
 
-void initializeSmokeTest();
+void initializeSmokeTest(bool useUsbSerial);
 FirmwareTestResult runSmokeTest();
 
 #endif

@@ -119,6 +119,6 @@ private:
 
 FirmwareTestResult runEffectFadeTest()
 {
-    TeensyFadeDriver driver;
+    static TeensyFadeDriver driver;
     return {runEffectFadeTest(driver), nullptr, 0};
 }

@@ -1,9 +1,6 @@
 #include "test_fft_support.h"
 
-extern "C" {
-volatile uint32_t renode_cycle_count_start = 0;
-volatile uint32_t renode_cycle_count_override = 0;
-}
+#include "test_cpu.h"
 
 FftBlockSource::FftBlockSource() : AudioStream(0, nullptr) {}
 
@@ -57,28 +54,30 @@ uint32_t TeensyFftDriver::binCount() const
     return bins;
 }
 
+uint32_t TeensyFftDriver::updatesPerTransform() const
+{
+    return (samples / AUDIO_BLOCK_SAMPLES) * frameRepeats;
+}
+
 bool TeensyFftDriver::transform(
     const int16_t *input,
     float *output,
-    uint32_t &cycles)
+    CpuStatistics &statistics)
 {
     if (!connected) {
         return false;
     }
 
     bool outputReady = false;
-    cycles = 0;
+    CpuStatisticsAccumulator accumulator;
     for (uint8_t repeat = 0; repeat < frameRepeats; ++repeat) {
         for (uint32_t offset = 0; offset < samples; offset += AUDIO_BLOCK_SAMPLES) {
             if (!source.emit(input + offset)) {
                 return false;
             }
-            const uint32_t cycleStart = begin_cycle_measurement();
+            const uint32_t cycleStart = beginCpuMeasurement();
             analyzer.update();
-            const uint32_t updateCycles = end_cycle_measurement(cycleStart);
-            if (updateCycles > cycles) {
-                cycles = updateCycles;
-            }
+            accumulator.add(endCpuMeasurement(cycleStart));
             if (analyzer.available()) {
                 outputReady = true;
             }
@@ -87,27 +86,31 @@ bool TeensyFftDriver::transform(
     if (!outputReady) {
         return false;
     }
+    statistics = accumulator.statistics();
     for (uint32_t bin = 0; bin < bins; ++bin) {
         output[bin] = analyzer.read(bin);
     }
-    return analyzer.validate(input, output, bins);
+    return true;
 }
 
-extern "C" uint32_t begin_cycle_measurement()
+FirmwareTestResult runFirmwareFftTest(
+    FftTestDriver &driver,
+    FirmwareCpuMetric (&metrics)[3])
 {
-    (void)renode_cycle_count_start;
-    ARM_DEMCR |= ARM_DEMCR_TRCENA;
-    ARM_DWT_CTRL |= ARM_DWT_CTRL_CYCCNTENA;
-    return ARM_DWT_CYCCNT;
+    FftCpuMetrics results{};
+    const char *failure = runFftTest(driver, results);
+    metrics[0] = {"sine", results.sine};
+    metrics[1] = {"multisine", results.multisine};
+    metrics[2] = {"sawtooth", results.sawtooth};
+    return {failure, metrics, 3};
 }
 
-extern "C" uint32_t end_cycle_measurement(uint32_t start)
+FirmwareTestResult runFirmwareFftStressTest(
+    FftTestDriver &driver,
+    FirmwareCpuMetric &metric)
 {
-    const uint32_t cycles = ARM_DWT_CYCCNT - start;
-    if (cycles != 0) {
-        return cycles;
-    }
-    const uint32_t fallback = renode_cycle_count_override;
-    renode_cycle_count_override = 0;
-    return fallback;
+    CpuStatistics statistics{};
+    const char *failure = runFftStressTest(driver, statistics);
+    metric = {"stress", statistics};
+    return {failure, &metric, 1};
 }

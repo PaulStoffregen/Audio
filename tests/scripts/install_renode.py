@@ -1,7 +1,4 @@
-import hashlib
-import os
 import platform
-from glob import glob
 import shutil
 import tarfile
 import urllib.request

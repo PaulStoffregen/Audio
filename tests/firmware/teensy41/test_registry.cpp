@@ -12,7 +12,9 @@ const FirmwareTest Tests[] = {
     {"smoke", runSmokeTest},
     {"effect_fade", runEffectFadeTest},
     {"fft256", runFft256Test},
+    {"fft256_stress", runFft256StressTest},
     {"fft1024", runFft1024Test},
+    {"fft1024_stress", runFft1024StressTest},
     //{"fft1024_deferred", runFft1024DeferredTest},
     //{"fft1024_golden", runFft1024GoldenTest},
 };

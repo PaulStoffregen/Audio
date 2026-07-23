@@ -1,59 +1,77 @@
 # Teensy Audio tests
 
-This directory contains two complementary test lanes:
+The test framework separates behavioral contracts from target integration:
 
-- `common/` owns target-neutral `test_<unit>.cpp/.h` implementations and all behavioral assertions.
-- `native/` provides `main.cpp`, flat `test_<unit>.cpp/.h` adapters, and host doubles.
-- Each directory under `firmware/` provides its own `test_<unit>.cpp/.h` adapters; `renode/` runs the registered board suite on a narrow Teensy 4.x surrogate.
+- `common/` owns target-neutral interfaces, assertions, and metrics.
+- `native/` adapts contracts to host doubles and runs them as a PlatformIO test program.
+- `firmware/<board>/` adapts contracts to production Teensy classes and registers the board suite.
+- `renode/` provides board models and scripts for deterministic firmware integration tests.
+- `scripts/` contains lane runners and shared target orchestration.
 
-## Local setup
+Production and common sources compiled by the test environments are listed in `test_sources.json`. Board metadata, sentinels, and Renode configuration live in `targets.json`.
 
-On Windows PowerShell:
+## Setup
+
+Windows PowerShell:
 
 ```powershell
 tests/scripts/bootstrap.ps1
-tests/scripts/test.ps1 all
 ```
 
-On Linux:
+Linux:
 
 ```bash
 bash tests/scripts/bootstrap.sh
+```
+
+Renode integration uses the pinned local installation created by the bootstrap script. The runner also accepts `--renode`, `RENODE`, or a `renode` executable on `PATH`.
+
+## Test lanes
+
+Run native and Renode tests:
+
+```powershell
+tests/scripts/test.ps1 all
+```
+
+```bash
 bash tests/scripts/test.sh all
 ```
 
-Integration tests require Renode on `PATH`. Set `RENODE` or pass `--renode` to `run_renode_test.py` to use another executable.
+Replace `all` with `native` or `renode` to run one unattended lane. The Renode runner executes every target in `targets.json` by default; use `--target <name>` to select one.
 
-Run one lane with `native` or `renode` in place of `all`. The Renode runner builds and executes every target in `targets.json` by default; pass `--target teensy41` to select one.
+Hardware-in-the-loop tests are intentionally explicit and excluded from `all` and CI:
 
-The native lane is a regular PlatformIO program, like the Teensy firmware lane. `pio run -e native -t test` builds the flat sources under `native/` and executes their `main.cpp`; it does not require PlatformIO test-suite discovery or a dummy runner directory.
+```powershell
+tests/scripts/test.ps1 hil
+```
 
-## Fade test contract
+```bash
+bash tests/scripts/test.sh hil
+```
 
-`common/test_effect_fade.h` declares the target adapter interface and test entry point. `common/test_effect_fade.cpp` contains the single implementation of the fade assertions and failure codes. It covers pass-through, quantized fade progression, endpoints, zero-duration fades, block ownership, and progression when no input block is available.
+The HIL runner detects the target's USB serial port using the VID/PID in `targets.json`, uploads firmware, waits for the configured readiness sentinel, sends `RUN`, and waits for the success sentinel. Detection fails safely when no device or multiple matching devices are present.
 
-`native/test_effect_fade.cpp/.h` adapts the host `AudioStream` double to that test. `firmware/teensy41/test_effect_fade.cpp/.h` adapts it to source and sink classes derived from the real Teensy `AudioStream`, using the production block pool, `AudioConnection`, and `AudioEffectFade`. PlatformIO compiles `effect_fade.cpp`, `data_waveforms.c`, `common/test_effect_fade.cpp`, and each target adapter as separate translation units. No implementation source is included textually and no fade assertion is duplicated between targets.
+Override detection with `-Port COM3` in PowerShell, a second shell argument, `--port` when invoking `run_hil_test.py` directly, or `TEENSY_HIL_PORT`. Explicit command-line values take precedence over the environment.
 
-`firmware/teensy41/test_smoke.cpp/.h` owns the Teensy-only serial smoke test. `test_registry.cpp/.h` registers embedded tests in the board suite. The suite emits `TEST_PASS:<name>` for each passing test, `TEST_FAIL:<name>:<code>` for a failure, and `TEENSY_TESTS_OK` only after every registered test passes. Adding another unit requires a `test_<unit>.cpp/.h` pair and one registry or native `main.cpp` entry, not another PlatformIO environment, Renode script, or CI step. Add production or common sources needed by tests to `test_sources.json`.
+## Firmware protocol
 
-## FFT tests
+Firmware suites emit line-oriented records:
 
-`common/test_fft.cpp/.h` owns waveform generation and spectral assertions shared by FFT256 and FFT1024. Each analyzer is exercised with bin-centered sine, three-tone multisine, and sawtooth inputs. The contract checks the dominant sine bin, all multisine bins and leakage, and the sawtooth fundamental plus its ordered second and third harmonics.
+- `TEST_PASS:<name>` for a passing test.
+- `TEST_FAIL:<name>:<code>` for a failing test.
+- `TEST_SKIP:<name>:<reason>` when the execution target lacks a requirement.
+- `TEST_CPU:<name>:<stage>:avg=<cycles> [<percent>%]:peak=<cycles> [<percent>%]` for CPU metrics.
+- `TEENSY_TESTS_OK` after every eligible test passes.
 
-The adapters in `firmware/teensy41/test_fft256.cpp/.h` and `test_fft1024.cpp/.h` feed audio blocks through the production `AudioAnalyzeFFT256` and `AudioAnalyzeFFT1024` classes. These tests intentionally run on the Teensy target because the production analyzer implementations compile their FFT paths only for ARM DSP targets; a host reference FFT would not exercise the production code.
+CPU percentages are relative to one audio block period. Physical firmware uses the Cortex-M cycle counter. Renode reports deterministic one-cycle-per-instruction estimates when configured in `targets.json`; these are regression indicators rather than hardware timing.
 
-Each waveform reports `TEST_CYCLES:<fft>:<waveform>:<count>`. Physical Teensy runs use the Cortex-M7 DWT cycle counter. Renode does not emulate DWT `CYCCNT`, so the target runner installs hooks at the same measurement boundaries and reports executed instructions as a one-cycle-per-instruction estimate. These surrogate values are stable regression indicators, not hardware latency measurements.
+## Adding tests
 
-`test_fft1024_golden.cpp` additionally feeds four continuous 1024-sample maximal-length Q15 sequences through both FFT1024 analyzers. Every positive-frequency complex bin has at least 20 raw counts of magnitude, and both signed components of bins 1 through 511 are nonzero. The normal analyzer's 50%-overlapped intermediate outputs are consumed but skipped; frame-aligned outputs are compared component-by-component with the delayed deferred outputs and with fixed Python CMSIS-DSP Q15 spectra in `fft1024_golden_data.cpp`.
+1. Put target-neutral behavior and assertions in `common/test_<unit>.cpp/.h`.
+2. Add native and firmware adapters only where the contract needs target-specific behavior.
+3. Register native tests in `native/main.cpp` and firmware tests in the board registry.
+4. Mark tests with target requirements in the registry instead of creating separate suites.
+5. Add required production or common translation units to `test_sources.json`.
 
-Regenerate the text fixture explicitly with `python tests/scripts/generate_fft1024_golden.py`. The generator uses integer LFSR input and `arm_rfft_q15`; normal tests never rewrite the checked-in fixture. The analyzer API scales one full-scale magnitude to 16384 raw counts, so one nonzero component count is already -84.3 dB relative to that scale and a per-component -96 dB tolerance cannot be represented. The test therefore uses raw signed-component limits: 4 counts between analyzers, 3 counts for normal versus Python CMSIS-DSP, and 6 counts for deferred versus Python CMSIS-DSP.
-
-## Teensy 4.1 surrogate
-
-The common model in `renode/platforms/teensy4-common.repl` provides Cortex-M7, NVIC, ITCM, DTCM, OCRAM, register-backed CCM/IOMUXC regions, and LPUART6. `teensy41.repl` adds Teensy 4.1 flash and optional PSRAM address space.
-
-The board suite calls the real Teensy core `Serial1.begin(115200)`, verifies LPUART6 output, and then runs every registered embedded test. The generic runner loads the ELF for symbols, overlays ITCM and initialized data at their runtime addresses, and enables the FPU normally configured by PJRC startup. It synchronizes each monitor command with the Renode prompt and always sends `quit`, with a timeout and process-kill fallback.
-
-This first surrogate intentionally does not model the PJRC boot ROM, complete startup sequence, USB, SAI/I2S, audio DMA, SD, Ethernet, ADC, watchdog, or power subsystem. It is proof of CPU/memory placement and hardware UART access, not a complete i.MX RT1062 model.
-
-Target metadata lives in `targets.json`; `renode/teensy.resc` and `scripts/run_renode_test.py` are shared by all boards. To add Teensy 4.0 support, add a board overlay beside `teensy41.repl`, a matching firmware directory and PlatformIO environment, and one target manifest entry. Local `all` runs and CI then include it automatically.
+Test-specific inputs, expected values, timing methodology, and fixture lifetime constraints belong in comments beside their implementation. New boards should add a firmware adapter directory, PlatformIO environment, Renode overlay where supported, and one `targets.json` entry.

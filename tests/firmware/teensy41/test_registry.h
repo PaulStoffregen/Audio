@@ -4,23 +4,32 @@
 #include <stddef.h>
 #include <stdint.h>
 
-struct FirmwareCycleCount
+#include "../../common/test_metrics.h"
+
+struct FirmwareCpuMetric
 {
     const char *stage;
-    uint32_t cycles;
+    CpuStatistics statistics;
 };
 
 struct FirmwareTestResult
 {
     const char *failure;
-    const FirmwareCycleCount *cycleCounts;
-    size_t cycleCount;
+    const FirmwareCpuMetric *cpuMetrics;
+    size_t cpuMetricCount;
+};
+
+enum FirmwareTestRequirement : uint8_t
+{
+    FirmwareTestNone = 0,
+    FirmwareTestPhysicalHardware = 1,
 };
 
 struct FirmwareTest
 {
     const char *name;
     FirmwareTestResult (*run)();
+    uint8_t requirements;
 };
 
 const FirmwareTest *firmwareTests(size_t &count);

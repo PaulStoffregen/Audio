@@ -5,6 +5,7 @@
 #include <AudioStream.h>
 
 #include "../../common/test_fft.h"
+#include "test_registry.h"
 
 class FftBlockSource : public AudioStream
 {
@@ -25,7 +26,6 @@ public:
     virtual void update() = 0;
     virtual bool available() = 0;
     virtual float read(uint32_t bin) = 0;
-    virtual bool validate(const int16_t *samples, const float *bins, uint32_t count) = 0;
 };
 
 class TeensyFftDriver : public FftTestDriver
@@ -40,10 +40,11 @@ public:
 
     uint32_t sampleCount() const override;
     uint32_t binCount() const override;
+    uint32_t updatesPerTransform() const override;
     bool transform(
         const int16_t *samples,
         float *bins,
-        uint32_t &cycles) override;
+        CpuStatistics &statistics) override;
 
 private:
     FftBlockSource &source;
@@ -55,7 +56,29 @@ private:
     bool connected;
 };
 
-extern "C" uint32_t begin_cycle_measurement();
-extern "C" uint32_t end_cycle_measurement(uint32_t start);
+template<class AnalyzerAdapter, uint32_t SampleCount, uint32_t BinCount>
+class TeensyFftFixture
+{
+public:
+    TeensyFftFixture() : driver(source, analyzer, SampleCount, BinCount)
+    {
+        FftBlockSource::initializePool(pool, 12);
+    }
+
+    TeensyFftDriver &testDriver() { return driver; }
+
+private:
+    audio_block_t pool[12];
+    FftBlockSource source;
+    AnalyzerAdapter analyzer;
+    TeensyFftDriver driver;
+};
+
+FirmwareTestResult runFirmwareFftTest(
+    FftTestDriver &driver,
+    FirmwareCpuMetric (&metrics)[3]);
+FirmwareTestResult runFirmwareFftStressTest(
+    FftTestDriver &driver,
+    FirmwareCpuMetric &metric);
 
 #endif

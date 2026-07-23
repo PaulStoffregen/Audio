@@ -1,5 +1,4 @@
 import argparse
-import json
 import os
 import re
 import shutil
@@ -9,8 +8,11 @@ import threading
 import time
 from pathlib import Path
 
+from test_runner import build_target, find_pio, load_targets, project_directory
 
-PROMPT = re.compile(r"\([^)]+\) ")
+
+PROMPT = re.compile(r"\([^)]+\) \s*$")
+ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 RENODE_VERSION = "1.16.1"
 
 
@@ -41,7 +43,7 @@ class RenodeMonitor:
     def wait_for_prompt(self, start: int = 0, timeout: float = 15.0):
         deadline = time.monotonic() + timeout
         with self.condition:
-            while not PROMPT.search(self.output[start:]):
+            while not PROMPT.search(ANSI_ESCAPE.sub("", self.output[start:])):
                 if self.process.poll() is not None:
                     raise RuntimeError(
                         f"Renode exited unexpectedly:\n{self.output[start:]}")
@@ -81,9 +83,9 @@ def find_renode(explicit_path: str | None, project_dir: Path) -> Path:
     ]
     candidates = [
         explicit_path,
-        #os.environ.get("RENODE"),
+        os.environ.get("RENODE"),
         *local_executables,
-        #shutil.which("renode"),
+        shutil.which("renode"),
     ]
     for candidate in candidates:
         if candidate and Path(candidate).is_file():
@@ -96,7 +98,7 @@ def require_renode_version(executable: Path) -> None:
         output = subprocess.check_output([str(executable), "--version"], text=True)
     except (subprocess.CalledProcessError, FileNotFoundError) as e:
         raise RuntimeError(f"Failed to run Renode: {e}")
-    match = re.search(r"\s+(\d+\.\d+\.\d+)", output)
+    match = re.search(r"Renode v(\d+\.\d+\.\d+)", output)
     if not match:
         raise RuntimeError(f"Could not parse Renode version from output:\n{output}")
     version = match.group(1)
@@ -104,19 +106,6 @@ def require_renode_version(executable: Path) -> None:
         raise RuntimeError(
             f"Renode version mismatch: expected {RENODE_VERSION}, got {version}. "
             "Run `tests/scripts/install_renode.py` to install the correct version.")
-
-def find_pio() -> Path:
-    candidates = [
-        Path(sys.executable).with_name("pio.exe"),
-        Path(sys.executable).with_name("pio"),
-        shutil.which("pio"),
-    ]
-    for candidate in candidates:
-        if candidate and Path(candidate).is_file():
-            return Path(candidate)
-    raise FileNotFoundError(
-        "PlatformIO executable not found next to Python or on PATH")
-
 
 def monitor_path(path: Path) -> str:
     return f"@{path.resolve().as_posix()}"
@@ -136,6 +125,8 @@ def install_instruction_cycle_fallback(monitor: RenodeMonitor) -> None:
     end = symbol_address(monitor, "end_cycle_measurement")
     start = symbol_address(monitor, "renode_cycle_count_start")
     override = symbol_address(monitor, "renode_cycle_count_override")
+    enabled = symbol_address(monitor, "renode_cycle_measurement_enabled")
+    monitor.command(f"sysbus WriteDoubleWord 0x{enabled:x} 1")
     monitor.command(
         "sysbus.cpu AddHook "
         f"0x{begin:x} \"machine.SystemBus.WriteDoubleWord(0x{start:x}, "
@@ -151,8 +142,7 @@ def install_instruction_cycle_fallback(monitor: RenodeMonitor) -> None:
 
 def run_target(name: str, config: dict, renode: Path, pio: Path, project_dir: Path) -> None:
     environment = config["platformio_environment"]
-    subprocess.run([str(pio), "run", "-e", environment],
-                   cwd=project_dir, check=True)
+    build_target(pio, project_dir, environment)
 
     build_dir = project_dir / ".pio" / "build" / environment
     uart_log = build_dir / "renode-uart.log"
@@ -160,7 +150,6 @@ def run_target(name: str, config: dict, renode: Path, pio: Path, project_dir: Pa
     uart_monitor_path = f"@{uart_log.as_posix()}"
 
     monitor = RenodeMonitor(renode, project_dir)
-    diagnostics = ""
     try:
         monitor.wait_for_prompt()
         monitor.command(f"$elf={monitor_path(build_dir / 'firmware.elf')}")
@@ -179,11 +168,8 @@ def run_target(name: str, config: dict, renode: Path, pio: Path, project_dir: Pa
             install_instruction_cycle_fallback(monitor)
         monitor.command(
             f"sysbus.lpuart6 CreateFileBackend {uart_monitor_path}")
-        monitor.command('emulation RunFor "0.01"', timeout=30)
-        diagnostics += monitor.command("sysbus.cpu PC")
-        diagnostics += monitor.command("sysbus.lpuart6 ReadDoubleWord 0x14")
-        diagnostics += monitor.command("sysbus.lpuart6 ReadDoubleWord 0x18")
-        diagnostics += monitor.command("sysbus.lpuart6 ReadDoubleWord 0x1C")
+        run_for = config.get("run_for", "0.01")
+        monitor.command(f'emulation RunFor "{run_for}"', timeout=180)
         monitor.command(f"sysbus.lpuart6 CloseFileBackend {uart_monitor_path}")
     finally:
         monitor.close()
@@ -192,24 +178,25 @@ def run_target(name: str, config: dict, renode: Path, pio: Path, project_dir: Pa
     sentinel = config["success_sentinel"]
     if sentinel not in output:
         print(monitor.output, file=sys.stderr)
-        print(f"Post-run diagnostics:\n{diagnostics}", file=sys.stderr)
         raise RuntimeError(
             f"Expected {sentinel!r} in {uart_log}, got {output!r}")
 
     for line in output.splitlines():
-        if line.startswith("TEST_CYCLES:"):
-            _, test, stage, cycles = line.split(":", 3)
+        if line.startswith("TEST_CPU:"):
+            _, test, stage, metrics = line.split(":", 3)
             suffix = " (Renode 1-CPI instruction estimate)" if config.get(
                 "instruction_cycle_fallback"
             ) else ""
-            print(f"{name}: {test} {stage}: {cycles} cycles{suffix}")
+            print(f"{name}: {test} {stage}: {metrics}{suffix}")
+        elif line.startswith("TEST_SKIP:"):
+            _, test, reason = line.split(":", 2)
+            print(f"{name}: {test} skipped: {reason}")
     print(f"{name}: Renode LPUART6 emitted {sentinel}")
 
 
 def main() -> int:
-    project_dir = Path(__file__).resolve().parents[2]
-    manifest = json.loads((project_dir / "tests" / "targets.json").read_text())
-    targets = manifest["targets"]
+    project_dir = project_directory()
+    targets = load_targets(project_dir)
 
     parser = argparse.ArgumentParser(
         description="Build and run configured Teensy Renode targets")

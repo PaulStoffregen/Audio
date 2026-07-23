@@ -7,6 +7,10 @@
       "board_platform": "tests/renode/platforms/teensy41.repl",
       "entry_symbol": "renode_test_main",
       "instruction_cycle_fallback": true,
+      "run_for": "0.02",
+      "hil_usb_vid": "0x16C0",
+      "hil_usb_pid": "0x0483",
+      "hil_ready_sentinel": "TEENSY_TESTS_READY",
       "success_sentinel": "TEENSY_TESTS_OK"
     }
   }
