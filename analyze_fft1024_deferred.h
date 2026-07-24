@@ -29,43 +29,52 @@
 #define AUDIO_FFT1024_DEFERRED_BINS_PER_COMBINE_STEP 64
 #endif
 
+constexpr uint8_t audioFftPowerOfTwoShift(uint16_t value)
+{
+	return value <= 1 ? 0 : audioFftPowerOfTwoShift(value >> 1) + 1;
+}
+
 class FFT1024GoldenTestAccess;
 
 class AudioAnalyzeFFT1024Deferred : public AudioStream
 {
 public:
-	static const uint8_t AudioBlockShift = 7;
-	static const uint8_t FFTLengthShift = 10;
-	static const uint16_t FFTLength = 1024;
-	static const uint16_t FFTLengthMask = FFTLength - 1;
-	static const uint16_t OutputBinCount = FFTLength >> 1;
-	static const uint8_t FrameBlockCount = FFTLength >> AudioBlockShift;
-	static const uint8_t BlocksPerSubFFT =
+	static const uint16_t FFT_LENGTH = AudioAnalyzeFFT1024::FFTLength;
+	static const uint16_t FFT_LENGTH_MASK = FFT_LENGTH - 1;
+	static const uint8_t AUDIO_BLOCK_SHIFT =
+		audioFftPowerOfTwoShift(AUDIO_BLOCK_SAMPLES);
+	static const uint8_t FFT_LENGTH_SHIFT =
+		audioFftPowerOfTwoShift(FFT_LENGTH);
+	static const uint16_t OUTPUT_BIN_COUNT = FFT_LENGTH >> 1;
+	static const uint8_t FRAME_BLOCK_COUNT =
+		FFT_LENGTH / AUDIO_BLOCK_SAMPLES;
+	static const uint8_t BLOCKS_PER_SUB_FFT =
 		AUDIO_FFT1024_DEFERRED_BLOCKS_PER_SUBFFT;
-	static const uint8_t BlocksPerSubFFTShift = BlocksPerSubFFT == 4 ? 2 :
-		BlocksPerSubFFT == 2 ? 1 : 0;
-	static const uint8_t SubFFTLengthShift =
-		AudioBlockShift + BlocksPerSubFFTShift;
-	static const uint16_t SubFFTLength = 1U << SubFFTLengthShift;
-	static const uint16_t SubFFTLengthMask = SubFFTLength - 1;
-	static const uint8_t SubFFTCountShift =
-		FFTLengthShift - SubFFTLengthShift;
-	static const uint8_t SubFFTCount = 1U << SubFFTCountShift;
-	static const uint8_t SubFFTCountMask = SubFFTCount - 1;
-	static const uint16_t BinsPerCombineStep =
+	static const uint8_t BLOCKS_PER_SUB_FFT_SHIFT =
+		audioFftPowerOfTwoShift(BLOCKS_PER_SUB_FFT);
+	static const uint16_t SUB_FFT_LENGTH =
+		AUDIO_BLOCK_SAMPLES * BLOCKS_PER_SUB_FFT;
+	static const uint16_t SUB_FFT_LENGTH_MASK = SUB_FFT_LENGTH - 1;
+	static const uint8_t SUB_FFT_LENGTH_SHIFT =
+		audioFftPowerOfTwoShift(SUB_FFT_LENGTH);
+	static const uint8_t SUB_FFT_COUNT = FFT_LENGTH / SUB_FFT_LENGTH;
+	static const uint8_t SUB_FFT_COUNT_MASK = SUB_FFT_COUNT - 1;
+	static const uint8_t SUB_FFT_COUNT_SHIFT =
+		audioFftPowerOfTwoShift(SUB_FFT_COUNT);
+	static const uint16_t BINS_PER_COMBINE_STEP =
 		AUDIO_FFT1024_DEFERRED_BINS_PER_COMBINE_STEP;
-	static const uint8_t OutputAvailableMask = 1;
-	static const uint8_t OutputBankShift = 1;
+	static const uint8_t OUTPUT_AVAILABLE_MASK = 1;
+	static const uint8_t OUTPUT_BANK_SHIFT = 1;
 
 	static_assert(AUDIO_BLOCK_SAMPLES == 128,
 		"Deferred FFT1024 currently requires 128-sample audio blocks");
-	static_assert(AUDIO_BLOCK_SAMPLES == (1U << AudioBlockShift),
-		"AudioBlockShift must match AUDIO_BLOCK_SAMPLES");
-	static_assert(BlocksPerSubFFT == 1 || BlocksPerSubFFT == 2 ||
-		BlocksPerSubFFT == 4,
-		"BlocksPerSubFFT must be 1, 2, or 4");
-	static_assert(BinsPerCombineStep > 0 &&
-		BinsPerCombineStep * FrameBlockCount >= OutputBinCount,
+	static_assert(AUDIO_BLOCK_SAMPLES == (1U << AUDIO_BLOCK_SHIFT),
+		"AUDIO_BLOCK_SAMPLES must be a power of two");
+	static_assert(BLOCKS_PER_SUB_FFT == 1 || BLOCKS_PER_SUB_FFT == 2 ||
+		BLOCKS_PER_SUB_FFT == 4,
+		"BLOCKS_PER_SUB_FFT must be 1, 2, or 4");
+	static_assert(BINS_PER_COMBINE_STEP > 0 &&
+		BINS_PER_COMBINE_STEP * FRAME_BLOCK_COUNT >= OUTPUT_BIN_COUNT,
 		"Final spectrum combination must complete within one frame");
 
 	AudioAnalyzeFFT1024Deferred();
@@ -75,7 +84,7 @@ public:
 	void windowFunction(const int16_t *newWindow);
 	virtual void update(void);
 
-	uint16_t output[OutputBinCount] __attribute__ ((aligned (4)));
+	uint16_t output[OUTPUT_BIN_COUNT] __attribute__ ((aligned (4)));
 
 private:
 	void capture(const audio_block_t *block);
@@ -90,8 +99,8 @@ private:
 
 	const int16_t *window;
 	const int16_t *captureWindow;
-	int16_t samples[2][FFTLength] __attribute__ ((aligned (4)));
-	int16_t spectra[2][SubFFTCount][SubFFTLength * 2]
+	int16_t samples[2][FFT_LENGTH] __attribute__ ((aligned (4)));
+	int16_t spectra[2][SUB_FFT_COUNT][SUB_FFT_LENGTH * 2]
 		__attribute__ ((aligned (4)));
 	uint8_t captureBank;
 	uint8_t processBank;

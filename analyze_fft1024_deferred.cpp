@@ -21,7 +21,7 @@
 
 namespace {
 
-constexpr float OutputScale = 0x1p-14f;
+constexpr float OUTPUT_SCALE = 0x1p-14f;
 
 int16_t saturateQ15(int32_t value)
 {
@@ -51,8 +51,8 @@ AudioAnalyzeFFT1024Deferred::AudioAnalyzeFFT1024Deferred()
 bool AudioAnalyzeFFT1024Deferred::available()
 {
 	const uint8_t state = outputState;
-	if (state & OutputAvailableMask) {
-		outputState = state & ~OutputAvailableMask;
+	if (state & OUTPUT_AVAILABLE_MASK) {
+		outputState = state & ~OUTPUT_AVAILABLE_MASK;
 		return true;
 	}
 	return false;
@@ -60,8 +60,8 @@ bool AudioAnalyzeFFT1024Deferred::available()
 
 float AudioAnalyzeFFT1024Deferred::read(unsigned int binNumber)
 {
-	if (binNumber >= OutputBinCount) return 0.0;
-	return (float)output[binNumber] * OutputScale;
+	if (binNumber >= OUTPUT_BIN_COUNT) return 0.0;
+	return (float)output[binNumber] * OUTPUT_SCALE;
 }
 
 float AudioAnalyzeFFT1024Deferred::read(unsigned int binFirst,
@@ -72,13 +72,13 @@ float AudioAnalyzeFFT1024Deferred::read(unsigned int binFirst,
 		binFirst = binLast;
 		binLast = temporary;
 	}
-	if (binFirst >= OutputBinCount) return 0.0;
-	if (binLast >= OutputBinCount) binLast = OutputBinCount - 1;
+	if (binFirst >= OUTPUT_BIN_COUNT) return 0.0;
+	if (binLast >= OUTPUT_BIN_COUNT) binLast = OUTPUT_BIN_COUNT - 1;
 	uint32_t sum = 0;
 	do {
 		sum += output[binFirst++];
 	} while (binFirst <= binLast);
-	return (float)sum * OutputScale;
+	return (float)sum * OUTPUT_SCALE;
 }
 
 void AudioAnalyzeFFT1024Deferred::windowFunction(const int16_t *newWindow)
@@ -92,23 +92,23 @@ void AudioAnalyzeFFT1024Deferred::capture(const audio_block_t *block)
 	const uint16_t frameOffset = captureBlock * AUDIO_BLOCK_SAMPLES;
 	for (uint16_t i=0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		const uint16_t frameIndex = frameOffset + i;
-		const uint8_t lane = frameIndex & SubFFTCountMask;
-		const uint16_t laneIndex = frameIndex >> SubFFTCountShift;
+		const uint8_t lane = frameIndex & SUB_FFT_COUNT_MASK;
+		const uint16_t laneIndex = frameIndex >> SUB_FFT_COUNT_SHIFT;
 		int16_t sample = block->data[i];
 		if (captureWindow) {
 			sample = ((int32_t)sample * captureWindow[frameIndex]) >> 15;
 		}
-		samples[captureBank][lane * SubFFTLength + laneIndex] = sample;
+		samples[captureBank][lane * SUB_FFT_LENGTH + laneIndex] = sample;
 	}
 }
 
 void AudioAnalyzeFFT1024Deferred::processSubFFT(void)
 {
-	int16_t *source = samples[processBank] + processedSubFFTs * SubFFTLength;
+	int16_t *source = samples[processBank] + processedSubFFTs * SUB_FFT_LENGTH;
 	arm_rfft_q15(&subFftInstance, source,
 		spectra[spectrumWriteBank][processedSubFFTs]);
 	processedSubFFTs++;
-	if (processedSubFFTs == SubFFTCount) {
+	if (processedSubFFTs == SUB_FFT_COUNT) {
 		processing = false;
 		spectrumCombineBank = spectrumWriteBank;
 		spectrumWriteBank ^= 1;
@@ -121,8 +121,8 @@ inline __attribute__((always_inline))
 void AudioAnalyzeFFT1024Deferred::twiddle(uint16_t index,
 	int16_t &cosine, int16_t &sine) const
 {
-	const bool negate = (index & OutputBinCount) != 0;
-	const uint16_t compactIndex = index & (OutputBinCount - 1);
+	const bool negate = (index & OUTPUT_BIN_COUNT) != 0;
+	const uint16_t compactIndex = index & (OUTPUT_BIN_COUNT - 1);
 	const uint16_t coefficientIndex = compactIndex * 2;
 	int32_t cosineValue =
 		(int32_t)AudioRFFTRealCoefB1024[coefficientIndex + 1] -
@@ -142,15 +142,15 @@ inline __attribute__((always_inline))
 uint32_t AudioAnalyzeFFT1024Deferred::combineComplexBin(uint8_t spectrumBank,
 	uint16_t bin) const
 {
-	const uint16_t subBin = bin & SubFFTLengthMask;
+	const uint16_t subBin = bin & SUB_FFT_LENGTH_MASK;
 	int32_t real = 0;
 	int32_t imaginary = 0;
-	for (uint8_t lane=0; lane < SubFFTCount; lane++) {
+	for (uint8_t lane=0; lane < SUB_FFT_COUNT; lane++) {
 		const uint32_t laneValue = reinterpret_cast<const uint32_t *>(
 			spectra[spectrumBank][lane])[subBin];
 		int16_t cosine;
 		int16_t sine;
-		twiddle((bin * lane) & FFTLengthMask, cosine, sine);
+		twiddle((bin * lane) & FFT_LENGTH_MASK, cosine, sine);
 		const uint32_t twiddleValue =
 			(uint16_t)cosine | ((uint32_t)(uint16_t)sine << 16);
 		real += multiply_16tx16t_add_16bx16b(
@@ -158,23 +158,23 @@ uint32_t AudioAnalyzeFFT1024Deferred::combineComplexBin(uint8_t spectrumBank,
 		imaginary += multiply_16bx16t_subtract_16tx16b(
 			twiddleValue, laneValue) >> 15;
 	}
-	real = (real + ((real >> 31) & SubFFTCountMask)) >>
-		SubFFTCountShift;
+	real = (real + ((real >> 31) & SUB_FFT_COUNT_MASK)) >>
+		SUB_FFT_COUNT_SHIFT;
 	imaginary = (imaginary +
-		((imaginary >> 31) & SubFFTCountMask)) >> SubFFTCountShift;
+		((imaginary >> 31) & SUB_FFT_COUNT_MASK)) >> SUB_FFT_COUNT_SHIFT;
 	return (uint16_t)real | ((uint32_t)(uint16_t)imaginary << 16);
 }
 
 uint32_t AudioAnalyzeFFT1024Deferred::outputComplexBinForTest(
 	uint16_t bin) const
 {
-	return combineComplexBin(outputState >> OutputBankShift, bin);
+	return combineComplexBin(outputState >> OUTPUT_BANK_SHIFT, bin);
 }
 
 void AudioAnalyzeFFT1024Deferred::combineSpectra(void)
 {
-	uint16_t endBin = combinedBins + BinsPerCombineStep;
-	if (endBin > OutputBinCount) endBin = OutputBinCount;
+	uint16_t endBin = combinedBins + BINS_PER_COMBINE_STEP;
+	if (endBin > OUTPUT_BIN_COUNT) endBin = OUTPUT_BIN_COUNT;
 	for (uint16_t bin=combinedBins; bin < endBin; bin++) {
 		const uint32_t complex = combineComplexBin(spectrumCombineBank, bin);
 		const int16_t real = complex;
@@ -184,10 +184,10 @@ void AudioAnalyzeFFT1024Deferred::combineSpectra(void)
 		output[bin] = sqrt_uint32_approx(magnitudeSquared);
 	}
 	combinedBins = endBin;
-	if (combinedBins == OutputBinCount) {
+	if (combinedBins == OUTPUT_BIN_COUNT) {
 		combining = false;
-		outputState = OutputAvailableMask |
-			(spectrumCombineBank << OutputBankShift);
+		outputState = OUTPUT_AVAILABLE_MASK |
+			(spectrumCombineBank << OUTPUT_BANK_SHIFT);
 	}
 }
 
@@ -212,10 +212,10 @@ void AudioAnalyzeFFT1024Deferred::update(void)
 	captureBlock++;
 
 	if (combining) combineSpectra();
-	if (processing && (captureBlock & (BlocksPerSubFFT - 1)) == 0) {
+	if (processing && (captureBlock & (BLOCKS_PER_SUB_FFT - 1)) == 0) {
 		processSubFFT();
 	}
-	if (captureBlock == FrameBlockCount) finishCaptureFrame();
+	if (captureBlock == FRAME_BLOCK_COUNT) finishCaptureFrame();
 #else
 	release(block);
 #endif
