@@ -3,6 +3,7 @@
 
 #include "../../../effect_fade.h"
 #include "../../common/test_effect_fade.h"
+#include "test_cpu.h"
 #include "test_effect_fade.h"
 
 namespace {
@@ -80,7 +81,7 @@ public:
         if (!source.emit(value)) {
             return false;
         }
-        fade.update();
+        updateFade();
         sink.update();
         return true;
     }
@@ -91,21 +92,29 @@ public:
     void resetToFull() override
     {
         fade.fadeIn(0);
-        fade.update();
+        updateFade();
     }
 
     void moveToSilence() override
     {
         fade.fadeOut(0);
-        fade.update();
+        updateFade();
     }
 
-    void updateWithoutInput() override { fade.update(); }
+    void updateWithoutInput() override { updateFade(); }
     bool received() const override { return sink.received; }
     int16_t sample(uint32_t index) const override { return sink.samples[index]; }
     bool memoryBalanced() const override { return AudioMemoryUsage() == 0; }
+    CpuStatistics cpuStatistics() const { return cpuCycles.statistics(); }
 
 private:
+    void updateFade()
+    {
+        const uint32_t cycleStart = beginCpuMeasurement();
+        fade.update();
+        cpuCycles.add(endCpuMeasurement(cycleStart));
+    }
+
     audio_block_t pool[4];
     BlockSource source;
     AudioEffectFade fade;
@@ -113,6 +122,7 @@ private:
     AudioConnection sourceToFade;
     AudioConnection fadeToSink;
     bool connectionsReady = false;
+    CpuStatisticsAccumulator cpuCycles;
 };
 
 }
@@ -120,5 +130,8 @@ private:
 FirmwareTestResult runEffectFadeTest()
 {
     static TeensyFadeDriver driver;
-    return {runEffectFadeTest(driver), nullptr, 0};
+    static FirmwareCpuMetric metric;
+    const char *failure = runEffectFadeTest(driver);
+    metric = {"update", driver.cpuStatistics()};
+    return {failure, &metric, 1};
 }
