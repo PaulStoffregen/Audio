@@ -74,4 +74,11 @@ CPU percentages are relative to one audio block period. Physical firmware uses t
 4. Mark tests with target requirements in the registry instead of creating separate suites.
 5. Add required production or common translation units to `test_sources.json`.
 
+## Teensy 4.x targets
+
+The `teensy40` and `teensy41` environments share the firmware suite in
+`firmware/teensy41/` because both boards use the same i.MX RT1062 audio path.
+Their target metadata keeps board-specific flash capacity and presentation
+labels separate. Teensy 4.0 is currently validated through Renode only.
+
 Test-specific inputs, expected values, timing methodology, and fixture lifetime constraints belong in comments beside their implementation. New boards should add a firmware adapter directory, PlatformIO environment, Renode overlay where supported, and one `targets.json` entry.

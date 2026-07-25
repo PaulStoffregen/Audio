@@ -8,6 +8,7 @@ import threading
 import time
 from pathlib import Path
 
+from test_reporting import FirmwareTestReporter, color_enabled
 from test_runner import build_target, find_pio, load_targets, project_directory
 
 
@@ -140,9 +141,22 @@ def install_instruction_cycle_fallback(monitor: RenodeMonitor) -> None:
     )
 
 
-def run_target(name: str, config: dict, renode: Path, pio: Path, project_dir: Path) -> None:
+def run_target(
+    name: str,
+    config: dict,
+    renode: Path,
+    pio: Path,
+    project_dir: Path,
+    color: str,
+) -> None:
     environment = config["platformio_environment"]
     build_target(pio, project_dir, environment)
+    reporter = FirmwareTestReporter(
+        config.get("platform_label", name),
+        "Renode Simulation",
+        color_enabled(color, sys.stdout),
+    )
+    reporter.begin()
 
     build_dir = project_dir / ".pio" / "build" / environment
     uart_log = build_dir / "renode-uart.log"
@@ -175,23 +189,16 @@ def run_target(name: str, config: dict, renode: Path, pio: Path, project_dir: Pa
         monitor.close()
 
     output = uart_log.read_text(errors="replace") if uart_log.is_file() else ""
+    for line in output.splitlines():
+        reporter.consume(line)
+    tests_passed = reporter.finish()
     sentinel = config["success_sentinel"]
+    if not tests_passed:
+        raise RuntimeError(f"Firmware test failure for {name}")
     if sentinel not in output:
         print(monitor.output, file=sys.stderr)
         raise RuntimeError(
             f"Expected {sentinel!r} in {uart_log}, got {output!r}")
-
-    for line in output.splitlines():
-        if line.startswith("TEST_CPU:"):
-            _, test, stage, metrics = line.split(":", 3)
-            suffix = " (Renode 1-CPI instruction estimate)" if config.get(
-                "instruction_cycle_fallback"
-            ) else ""
-            print(f"{name}: {test} {stage}: {metrics}{suffix}")
-        elif line.startswith("TEST_SKIP:"):
-            _, test, reason = line.split(":", 2)
-            print(f"{name}: {test} skipped: {reason}")
-    print(f"{name}: Renode LPUART6 emitted {sentinel}")
 
 
 def main() -> int:
@@ -203,6 +210,12 @@ def main() -> int:
     parser.add_argument("--renode", help="Path to the Renode executable")
     parser.add_argument("--target", action="append",
                         choices=targets, help="Target to run; defaults to all")
+    parser.add_argument(
+        "--color",
+        choices=("auto", "always", "never"),
+        default="auto",
+        help="Color mode for test results",
+    )
     args = parser.parse_args()
 
     selected_targets = args.target or list(targets)
@@ -210,7 +223,7 @@ def main() -> int:
     require_renode_version(renode)
     pio = find_pio()
     for name in selected_targets:
-        run_target(name, targets[name], renode, pio, project_dir)
+        run_target(name, targets[name], renode, pio, project_dir, args.color)
 
     return 0
 

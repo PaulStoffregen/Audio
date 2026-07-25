@@ -88,7 +88,9 @@ float strongestUnexpectedBin(
 
 FftTestDriver::~FftTestDriver() = default;
 
-const char *runFftTest(FftTestDriver &driver, FftCpuMetrics &metrics)
+const char *runFftSineTest(
+    FftTestDriver &driver,
+    CpuStatistics &statistics)
 {
     // Fixed mathematical magnitudes and leakage bounds keep the production FFT
     // out of its own oracle while sharing one contract across transform sizes.
@@ -101,8 +103,8 @@ const char *runFftTest(FftTestDriver &driver, FftCpuMetrics &metrics)
 
     const uint32_t sineBin = sampleCount / 32;
     fillSine(samples, sampleCount, sineBin, 16000.0f);
-    if (!driver.transform(samples, bins, metrics.sine)) return "SINE_TRANSFORM";
-    if (metrics.sine.peakCycles == 0) return "SINE_CYCLES";
+    if (!driver.transform(samples, bins, statistics)) return "SINE_TRANSFORM";
+    if (statistics.peakCycles == 0) return "SINE_CYCLES";
     if (!matchesExpectedMagnitude(bins[sineBin], SineMagnitude)) {
         return "SINE_MAGNITUDE";
     }
@@ -111,14 +113,28 @@ const char *runFftTest(FftTestDriver &driver, FftCpuMetrics &metrics)
         return "SINE_LEAKAGE";
     }
 
+    return nullptr;
+}
+
+const char *runFftMultisineTest(
+    FftTestDriver &driver,
+    CpuStatistics &statistics)
+{
+    const uint32_t sampleCount = driver.sampleCount();
+    const uint32_t binCount = driver.binCount();
+    if (sampleCount > MaxSamples || binCount != sampleCount / 2) return "DIMENSIONS";
+
+    int16_t samples[MaxSamples];
+    float bins[MaxBins];
+
     const uint32_t multisineBins[] = {
         sampleCount / 64,
         sampleCount / 16,
         (sampleCount * 3) / 32,
     };
     fillMultisine(samples, sampleCount, multisineBins, 3);
-    if (!driver.transform(samples, bins, metrics.multisine)) return "MULTISINE_TRANSFORM";
-    if (metrics.multisine.peakCycles == 0) return "MULTISINE_CYCLES";
+    if (!driver.transform(samples, bins, statistics)) return "MULTISINE_TRANSFORM";
+    if (statistics.peakCycles == 0) return "MULTISINE_CYCLES";
     for (uint32_t index = 0; index < 3; ++index) {
         if (!matchesExpectedMagnitude(
                 bins[multisineBins[index]], MultisineMagnitude)) {
@@ -130,10 +146,24 @@ const char *runFftTest(FftTestDriver &driver, FftCpuMetrics &metrics)
         return "MULTISINE_LEAKAGE";
     }
 
+    return nullptr;
+}
+
+const char *runFftSawtoothTest(
+    FftTestDriver &driver,
+    CpuStatistics &statistics)
+{
+    const uint32_t sampleCount = driver.sampleCount();
+    const uint32_t binCount = driver.binCount();
+    if (sampleCount > MaxSamples || binCount != sampleCount / 2) return "DIMENSIONS";
+
+    int16_t samples[MaxSamples];
+    float bins[MaxBins];
+
     const uint32_t sawtoothBin = sampleCount / 64;
     fillSawtooth(samples, sampleCount, sawtoothBin);
-    if (!driver.transform(samples, bins, metrics.sawtooth)) return "SAWTOOTH_TRANSFORM";
-    if (metrics.sawtooth.peakCycles == 0) return "SAWTOOTH_CYCLES";
+    if (!driver.transform(samples, bins, statistics)) return "SAWTOOTH_TRANSFORM";
+    if (statistics.peakCycles == 0) return "SAWTOOTH_CYCLES";
     if (!matchesExpectedMagnitude(
             bins[sawtoothBin], SawtoothFundamentalMagnitude)) {
         return "SAWTOOTH_FUNDAMENTAL";
@@ -148,6 +178,15 @@ const char *runFftTest(FftTestDriver &driver, FftCpuMetrics &metrics)
     }
 
     return nullptr;
+}
+
+const char *runFftTest(FftTestDriver &driver, FftCpuMetrics &metrics)
+{
+    const char *failure = runFftSineTest(driver, metrics.sine);
+    if (failure) return failure;
+    failure = runFftMultisineTest(driver, metrics.multisine);
+    if (failure) return failure;
+    return runFftSawtoothTest(driver, metrics.sawtooth);
 }
 
 const char *runFftStressTest(FftTestDriver &driver, CpuStatistics &statistics)

@@ -26,7 +26,16 @@ public:
         CpuStatistics &statistics) = 0;
 };
 
-    const char *runFftTest(FftTestDriver &driver, FftCpuMetrics &metrics);
-    const char *runFftStressTest(FftTestDriver &driver, CpuStatistics &statistics);
+const char *runFftSineTest(
+    FftTestDriver &driver,
+    CpuStatistics &statistics);
+const char *runFftMultisineTest(
+    FftTestDriver &driver,
+    CpuStatistics &statistics);
+const char *runFftSawtoothTest(
+    FftTestDriver &driver,
+    CpuStatistics &statistics);
+const char *runFftTest(FftTestDriver &driver, FftCpuMetrics &metrics);
+const char *runFftStressTest(FftTestDriver &driver, CpuStatistics &statistics);
 
 #endif

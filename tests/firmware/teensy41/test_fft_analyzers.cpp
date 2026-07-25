@@ -75,42 +75,78 @@ Fft1024DeferredFixture &fft1024DeferredFixture()
     return fixture;
 }
 
-FirmwareCpuMetric Fft256Metrics[3];
-FirmwareCpuMetric Fft1024Metrics[3];
-FirmwareCpuMetric Fft1024DeferredMetrics[3];
+FirmwareCpuMetric Fft256Metric;
+FirmwareCpuMetric Fft1024Metric;
+FirmwareCpuMetric Fft1024DeferredMetric;
 
 }
 
-FirmwareTestResult runFft256Test()
+FirmwareTestResult runFft256SineTest()
 {
-    return runFirmwareFftTest(fft256Fixture().testDriver(), Fft256Metrics);
+    return runFirmwareFftSineTest(fft256Fixture().testDriver(), Fft256Metric);
+}
+
+FirmwareTestResult runFft256MultisineTest()
+{
+    return runFirmwareFftMultisineTest(
+        fft256Fixture().testDriver(), Fft256Metric);
+}
+
+FirmwareTestResult runFft256SawtoothTest()
+{
+    return runFirmwareFftSawtoothTest(
+        fft256Fixture().testDriver(), Fft256Metric);
 }
 
 FirmwareTestResult runFft256StressTest()
 {
     return runFirmwareFftStressTest(
-        fft256Fixture().testDriver(), Fft256Metrics[0]);
+        fft256Fixture().testDriver(), Fft256Metric);
 }
 
-FirmwareTestResult runFft1024Test()
+FirmwareTestResult runFft1024SineTest()
 {
-    return runFirmwareFftTest(fft1024Fixture().testDriver(), Fft1024Metrics);
+    return runFirmwareFftSineTest(fft1024Fixture().testDriver(), Fft1024Metric);
+}
+
+FirmwareTestResult runFft1024MultisineTest()
+{
+    return runFirmwareFftMultisineTest(
+        fft1024Fixture().testDriver(), Fft1024Metric);
+}
+
+FirmwareTestResult runFft1024SawtoothTest()
+{
+    return runFirmwareFftSawtoothTest(
+        fft1024Fixture().testDriver(), Fft1024Metric);
 }
 
 FirmwareTestResult runFft1024StressTest()
 {
     return runFirmwareFftStressTest(
-        fft1024Fixture().testDriver(), Fft1024Metrics[0]);
+        fft1024Fixture().testDriver(), Fft1024Metric);
 }
 
-FirmwareTestResult runFft1024DeferredTest()
+FirmwareTestResult runFft1024DeferredSineTest()
 {
-    return runFirmwareFftTest(
-        fft1024DeferredFixture().testDriver(), Fft1024DeferredMetrics);
+    return runFirmwareFftSineTest(
+        fft1024DeferredFixture().testDriver(), Fft1024DeferredMetric);
+}
+
+FirmwareTestResult runFft1024DeferredMultisineTest()
+{
+    return runFirmwareFftMultisineTest(
+        fft1024DeferredFixture().testDriver(), Fft1024DeferredMetric);
+}
+
+FirmwareTestResult runFft1024DeferredSawtoothTest()
+{
+    return runFirmwareFftSawtoothTest(
+        fft1024DeferredFixture().testDriver(), Fft1024DeferredMetric);
 }
 
 FirmwareTestResult runFft1024DeferredStressTest()
 {
     return runFirmwareFftStressTest(
-        fft1024DeferredFixture().testDriver(), Fft1024DeferredMetrics[0]);
+        fft1024DeferredFixture().testDriver(), Fft1024DeferredMetric);
 }

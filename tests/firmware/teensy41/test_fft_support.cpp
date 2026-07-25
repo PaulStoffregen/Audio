@@ -93,16 +93,34 @@ bool TeensyFftDriver::transform(
     return true;
 }
 
-FirmwareTestResult runFirmwareFftTest(
+FirmwareTestResult runFirmwareFftSineTest(
     FftTestDriver &driver,
-    FirmwareCpuMetric (&metrics)[3])
+    FirmwareCpuMetric &metric)
 {
-    FftCpuMetrics results{};
-    const char *failure = runFftTest(driver, results);
-    metrics[0] = {"sine", results.sine};
-    metrics[1] = {"multisine", results.multisine};
-    metrics[2] = {"sawtooth", results.sawtooth};
-    return {failure, metrics, 3};
+    CpuStatistics statistics{};
+    const char *failure = runFftSineTest(driver, statistics);
+    metric = {"transform", statistics};
+    return {failure, &metric, 1};
+}
+
+FirmwareTestResult runFirmwareFftMultisineTest(
+    FftTestDriver &driver,
+    FirmwareCpuMetric &metric)
+{
+    CpuStatistics statistics{};
+    const char *failure = runFftMultisineTest(driver, statistics);
+    metric = {"transform", statistics};
+    return {failure, &metric, 1};
+}
+
+FirmwareTestResult runFirmwareFftSawtoothTest(
+    FftTestDriver &driver,
+    FirmwareCpuMetric &metric)
+{
+    CpuStatistics statistics{};
+    const char *failure = runFftSawtoothTest(driver, statistics);
+    metric = {"transform", statistics};
+    return {failure, &metric, 1};
 }
 
 FirmwareTestResult runFirmwareFftStressTest(

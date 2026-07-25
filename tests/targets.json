@@ -1,10 +1,25 @@
 {
   "targets": {
     "teensy41": {
+      "platform_label": "Teensy 4.1",
       "platformio_environment": "teensy41",
       "renode_script": "tests/renode/teensy.resc",
       "common_platform": "tests/renode/platforms/teensy4-common.repl",
       "board_platform": "tests/renode/platforms/teensy41.repl",
+      "entry_symbol": "renode_test_main",
+      "instruction_cycle_fallback": true,
+      "run_for": "0.02",
+      "hil_usb_vid": "0x16C0",
+      "hil_usb_pid": "0x0483",
+      "hil_ready_sentinel": "TEENSY_TESTS_READY",
+      "success_sentinel": "TEENSY_TESTS_OK"
+    },
+    "teensy40": {
+      "platform_label": "Teensy 4.0",
+      "platformio_environment": "teensy40",
+      "renode_script": "tests/renode/teensy.resc",
+      "common_platform": "tests/renode/platforms/teensy4-common.repl",
+      "board_platform": "tests/renode/platforms/teensy40.repl",
       "entry_symbol": "renode_test_main",
       "instruction_cycle_fallback": true,
       "run_for": "0.02",

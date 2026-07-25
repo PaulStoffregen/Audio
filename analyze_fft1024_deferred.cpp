@@ -23,13 +23,6 @@ namespace {
 
 constexpr float OUTPUT_SCALE = 0x1p-14f;
 
-int16_t saturateQ15(int32_t value)
-{
-	if (value > 32767) return 32767;
-	if (value < -32768) return -32768;
-	return value;
-}
-
 }
 
 AudioAnalyzeFFT1024Deferred::AudioAnalyzeFFT1024Deferred()
@@ -121,21 +114,27 @@ inline __attribute__((always_inline))
 void AudioAnalyzeFFT1024Deferred::twiddle(uint16_t index,
 	int16_t &cosine, int16_t &sine) const
 {
-	const bool negate = (index & OUTPUT_BIN_COUNT) != 0;
-	const uint16_t compactIndex = index & (OUTPUT_BIN_COUNT - 1);
-	const uint16_t coefficientIndex = compactIndex * 2;
-	int32_t cosineValue =
-		(int32_t)AudioRFFTRealCoefB1024[coefficientIndex + 1] -
-		AudioRFFTRealCoefA1024[coefficientIndex + 1];
-	int32_t sineValue =
-		(int32_t)AudioRFFTRealCoefB1024[coefficientIndex] -
-		AudioRFFTRealCoefA1024[coefficientIndex];
-	if (negate) {
-		cosineValue = -cosineValue;
-		sineValue = -sineValue;
-	}
-	cosine = saturateQ15(cosineValue);
-	sine = saturateQ15(sineValue);
+    const bool negate = (index & OUTPUT_BIN_COUNT) != 0;
+    const uint16_t coefficientIndex = (index & (OUTPUT_BIN_COUNT - 1u)) << 1u;
+
+    // We ONLY read from A. This halves the memory lookups.
+    int32_t a_real = AudioRFFTRealCoefA1024[coefficientIndex];
+    int32_t a_imag = AudioRFFTRealCoefA1024[coefficientIndex + 1];
+
+    // Apply the mathematical symmetry: 
+    // sine   = 32768 - 2(A_real)
+    // cosine = -2(A_imag)
+    int32_t sineValue   = 32768 - (a_real << 1);
+    int32_t cosineValue = -(a_imag << 1);
+
+    if (negate) {
+        cosineValue = -cosineValue;
+        sineValue   = -sineValue;
+    }
+
+    // 1-cycle hardware saturation
+    cosine = __SSAT(cosineValue, 16);
+    sine   = __SSAT(sineValue, 16);
 }
 
 inline __attribute__((always_inline))
@@ -143,21 +142,27 @@ uint32_t AudioAnalyzeFFT1024Deferred::combineComplexBin(uint8_t spectrumBank,
 	uint16_t bin) const
 {
 	const uint16_t subBin = bin & SUB_FFT_LENGTH_MASK;
-	int32_t real = 0;
-	int32_t imaginary = 0;
-	for (uint8_t lane=0; lane < SUB_FFT_COUNT; lane++) {
-		const uint32_t laneValue = reinterpret_cast<const uint32_t *>(
-			spectra[spectrumBank][lane])[subBin];
-		int16_t cosine;
-		int16_t sine;
-		twiddle((bin * lane) & FFT_LENGTH_MASK, cosine, sine);
-		const uint32_t twiddleValue =
-			(uint16_t)cosine | ((uint32_t)(uint16_t)sine << 16);
-		real += multiply_16tx16t_add_16bx16b(
-			laneValue, twiddleValue) >> 15;
-		imaginary += multiply_16bx16t_subtract_16tx16b(
-			twiddleValue, laneValue) >> 15;
-	}
+    
+    // 1. Unroll Lane 0: Load the data directly into accumulators since twiddle is 1.0
+    const uint32_t lane0Value = reinterpret_cast<const uint32_t *>(
+        spectra[spectrumBank][0])[subBin];
+        
+    int32_t real = (int16_t)(lane0Value & 0xFFFF);
+    int32_t imaginary = (int16_t)(lane0Value >> 16);
+
+    // 2. Start the loop at lane 1
+    for (uint8_t lane=1; lane < SUB_FFT_COUNT; lane++) {
+        const uint32_t laneValue = reinterpret_cast<const uint32_t *>(
+            spectra[spectrumBank][lane])[subBin];
+        int16_t cosine;
+        int16_t sine;
+        
+        twiddle((bin * lane) & FFT_LENGTH_MASK, cosine, sine);
+        const uint32_t twiddleValue = (uint16_t)cosine | ((uint32_t)(uint16_t)sine << 16);
+        
+        real += multiply_16tx16t_add_16bx16b(laneValue, twiddleValue) >> 15;
+        imaginary += multiply_16bx16t_subtract_16tx16b(twiddleValue, laneValue) >> 15;
+    }
 	real = (real + ((real >> 31) & SUB_FFT_COUNT_MASK)) >>
 		SUB_FFT_COUNT_SHIFT;
 	imaginary = (imaginary +

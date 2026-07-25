@@ -7,6 +7,7 @@ from pathlib import Path
 import serial
 from serial.tools import list_ports
 
+from test_reporting import FirmwareTestReporter, color_enabled
 from test_runner import build_target, find_pio, load_targets, project_directory
 
 
@@ -40,18 +41,23 @@ def detect_serial_port(config: dict, required: bool = True) -> str | None:
     return matches[0]
 
 
-def read_until(serial_port, expected: str, timeout_seconds: float) -> list[str]:
+def read_until(
+    serial_port,
+    expected: str,
+    timeout_seconds: float,
+    reporter: FirmwareTestReporter,
+) -> list[str]:
     deadline = time.monotonic() + timeout_seconds
     lines: list[str] = []
     while time.monotonic() < deadline:
         line = serial_port.readline().decode(errors="replace").strip()
         if not line:
             continue
-        print(line)
         lines.append(line)
+        reporter.consume(line)
         if line == expected:
             return lines
-        if line.startswith("TEST_FAIL:"):
+        if reporter.failed:
             raise RuntimeError(f"Teensy test failure before {expected}: {line}")
     raise TimeoutError(f"Timed out waiting for {expected!r}; received: {lines!r}")
 
@@ -86,6 +92,7 @@ def run_target(
     port_override: str | None,
     ready_timeout_seconds: float,
     test_timeout_seconds: float,
+    color: str,
 ) -> None:
     environment = config["platformio_environment"]
     for attempt in range(1, UPLOAD_RETRY_COUNT + 1):
@@ -110,18 +117,28 @@ def run_target(
 
     ready_sentinel = config["hil_ready_sentinel"]
     success_sentinel = config["success_sentinel"]
+    reporter = FirmwareTestReporter(
+        config.get("platform_label", name),
+        "Hardware-in-the-loop",
+        color_enabled(color, sys.stdout),
+    )
+    reporter.begin()
     serial_port, port = open_serial_port(
         config,
         port_override,
         ready_timeout_seconds,
     )
-    with serial_port:
-        serial_port.reset_input_buffer()
-        read_until(serial_port, ready_sentinel, ready_timeout_seconds)
-        serial_port.write(b"RUN\n")
-        serial_port.flush()
-        read_until(serial_port, success_sentinel, test_timeout_seconds)
-    print(f"{name}: USB HIL emitted {success_sentinel}")
+    try:
+        with serial_port:
+            serial_port.reset_input_buffer()
+            read_until(serial_port, ready_sentinel, ready_timeout_seconds, reporter)
+            serial_port.write(b"RUN\n")
+            serial_port.flush()
+            read_until(serial_port, success_sentinel, test_timeout_seconds, reporter)
+    finally:
+        tests_passed = reporter.finish()
+    if not tests_passed:
+        raise RuntimeError(f"Firmware test failure for {name}")
 
 
 def main() -> int:
@@ -150,6 +167,12 @@ def main() -> int:
         default=DEFAULT_TEST_TIMEOUT_SECONDS,
         help="Seconds to wait for the test success sentinel",
     )
+    parser.add_argument(
+        "--color",
+        choices=("auto", "always", "never"),
+        default="auto",
+        help="Color mode for test results",
+    )
     args = parser.parse_args()
 
     if args.ready_timeout <= 0 or args.test_timeout <= 0:
@@ -167,6 +190,7 @@ def main() -> int:
         port_override,
         args.ready_timeout,
         args.test_timeout,
+        args.color,
     )
     return 0
 

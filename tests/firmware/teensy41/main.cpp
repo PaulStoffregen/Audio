@@ -134,6 +134,8 @@ void writeCpuMetrics(const char *testName, const FirmwareTestResult &result)
     size_t count = 0;
     const FirmwareTest *tests = firmwareTests(count);
     for (size_t index = 0; index < count; ++index) {
+        writePolled("TEST_RUN:");
+        writeLine(tests[index].name);
         if ((tests[index].requirements & capabilities) !=
             tests[index].requirements) {
             writePolled("TEST_SKIP:");

@@ -76,9 +76,15 @@ private:
     TeensyFftDriver driver;
 };
 
-FirmwareTestResult runFirmwareFftTest(
+FirmwareTestResult runFirmwareFftSineTest(
     FftTestDriver &driver,
-    FirmwareCpuMetric (&metrics)[3]);
+    FirmwareCpuMetric &metric);
+FirmwareTestResult runFirmwareFftMultisineTest(
+    FftTestDriver &driver,
+    FirmwareCpuMetric &metric);
+FirmwareTestResult runFirmwareFftSawtoothTest(
+    FftTestDriver &driver,
+    FirmwareCpuMetric &metric);
 FirmwareTestResult runFirmwareFftStressTest(
     FftTestDriver &driver,
     FirmwareCpuMetric &metric);
