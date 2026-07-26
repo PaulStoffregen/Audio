@@ -6,32 +6,28 @@
 
 #include "../../common/test_metrics.h"
 
-struct FirmwareCpuMetric
-{
-    const char *stage;
+struct FirmwareCpuMetric {
+    const char* stage;
     CpuStatistics statistics;
 };
 
-struct FirmwareTestResult
-{
-    const char *failure;
-    const FirmwareCpuMetric *cpuMetrics;
+struct FirmwareTestResult {
+    const char* failure;
+    const FirmwareCpuMetric* cpuMetrics;
     size_t cpuMetricCount;
 };
 
-enum FirmwareTestRequirement : uint8_t
-{
+enum FirmwareTestRequirement : uint8_t {
     FirmwareTestNone = 0,
     FirmwareTestPhysicalHardware = 1,
 };
 
-struct FirmwareTest
-{
-    const char *name;
+struct FirmwareTest {
+    const char* name;
     FirmwareTestResult (*run)();
     uint8_t requirements;
 };
 
-const FirmwareTest *firmwareTests(size_t &count);
+const FirmwareTest* firmwareTests(size_t& count);
 
 #endif

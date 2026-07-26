@@ -3,15 +3,13 @@
 
 #include <stdint.h>
 
-struct CpuStatistics
-{
+struct CpuStatistics {
     uint32_t averageCycles;
     uint32_t peakCycles;
 };
 
-class CpuStatisticsAccumulator
-{
-public:
+class CpuStatisticsAccumulator {
+   public:
     void add(uint32_t cycles)
     {
         totalCycles += cycles;
@@ -19,22 +17,25 @@ public:
         if (cycles > peakCycles) peakCycles = cycles;
     }
 
-    void add(const CpuStatistics &statistics, uint32_t samples)
+    void add(const CpuStatistics& statistics, uint32_t samples)
     {
-        totalCycles += static_cast<uint64_t>(statistics.averageCycles) * samples;
+        totalCycles +=
+            static_cast<uint64_t>(statistics.averageCycles) * samples;
         sampleCount += samples;
-        if (statistics.peakCycles > peakCycles) peakCycles = statistics.peakCycles;
+        if (statistics.peakCycles > peakCycles)
+            peakCycles = statistics.peakCycles;
     }
 
     CpuStatistics statistics() const
     {
         return {
-            sampleCount == 0 ? 0 : static_cast<uint32_t>(totalCycles / sampleCount),
+            sampleCount == 0 ? 0
+                             : static_cast<uint32_t>(totalCycles / sampleCount),
             peakCycles,
         };
     }
 
-private:
+   private:
     uint64_t totalCycles = 0;
     uint32_t sampleCount = 0;
     uint32_t peakCycles = 0;

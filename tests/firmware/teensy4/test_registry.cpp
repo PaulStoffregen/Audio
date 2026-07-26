@@ -1,8 +1,10 @@
 #include "test_registry.h"
+
 #include "test_effect_fade.h"
-#include "test_fft_analyzers.h"
 #include "test_fft1024_golden.h"
+#include "test_fft_analyzers.h"
 #include "test_smoke.h"
+
 
 namespace {
 
@@ -17,20 +19,19 @@ const FirmwareTest Tests[] = {
     {"fft1024.multisine", runFft1024MultisineTest, FirmwareTestNone},
     {"fft1024.sawtooth", runFft1024SawtoothTest, FirmwareTestNone},
     {"fft1024_stress", runFft1024StressTest, FirmwareTestPhysicalHardware},
-    {"fft1024_deferred.sine", runFft1024DeferredSineTest,
-        FirmwareTestNone},
+    {"fft1024_deferred.sine", runFft1024DeferredSineTest, FirmwareTestNone},
     {"fft1024_deferred.multisine", runFft1024DeferredMultisineTest,
-        FirmwareTestNone},
+     FirmwareTestNone},
     {"fft1024_deferred.sawtooth", runFft1024DeferredSawtoothTest,
-        FirmwareTestNone},
+     FirmwareTestNone},
     {"fft1024_deferred_stress", runFft1024DeferredStressTest,
-        FirmwareTestPhysicalHardware},
+     FirmwareTestPhysicalHardware},
     {"fft1024_golden", runFft1024GoldenTest, FirmwareTestNone},
 };
 
 }
 
-const FirmwareTest *firmwareTests(size_t &count)
+const FirmwareTest* firmwareTests(size_t& count)
 {
     count = sizeof(Tests) / sizeof(Tests[0]);
     return Tests;

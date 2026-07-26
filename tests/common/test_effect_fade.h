@@ -3,9 +3,8 @@
 
 #include <stdint.h>
 
-class FadeTestDriver
-{
-public:
+class FadeTestDriver {
+   public:
     virtual ~FadeTestDriver();
 
     virtual bool ready() const = 0;
@@ -21,6 +20,6 @@ public:
     virtual bool memoryBalanced() const = 0;
 };
 
-const char *runEffectFadeTest(FadeTestDriver &driver);
+const char* runEffectFadeTest(FadeTestDriver& driver);
 
 #endif

@@ -8,14 +8,15 @@ constexpr unsigned long BaudRate = 115200;
 
 bool usesUsbSerial = false;
 
-}
+}  // namespace
 
 void initializeSmokeTest(bool useUsbSerial)
 {
     usesUsbSerial = useUsbSerial;
     if (usesUsbSerial) {
         Serial.begin(BaudRate);
-    } else {
+    }
+    else {
         Serial1.begin(BaudRate);
     }
 }

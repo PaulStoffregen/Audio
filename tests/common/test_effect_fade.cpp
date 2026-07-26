@@ -2,7 +2,7 @@
 
 FadeTestDriver::~FadeTestDriver() = default;
 
-const char *runEffectFadeTest(FadeTestDriver &driver)
+const char* runEffectFadeTest(FadeTestDriver& driver)
 {
     if (!driver.ready()) return "SETUP";
 
@@ -18,10 +18,12 @@ const char *runEffectFadeTest(FadeTestDriver &driver)
     driver.fadeOut(1);
     if (!driver.processBlock(16000)) return "FADE_OUT_INPUT";
     if (!driver.received()) return "FADE_OUT_MISSING";
-    if (driver.sample(0) <= driver.sample(sampleCount - 1)) return "FADE_OUT_RANGE";
+    if (driver.sample(0) <= driver.sample(sampleCount - 1))
+        return "FADE_OUT_RANGE";
     if (driver.sample(sampleCount - 1) != 0) return "FADE_OUT_END";
     for (uint32_t index = 1; index < sampleCount; ++index) {
-        if (driver.sample(index) > driver.sample(index - 1)) return "FADE_OUT_ORDER";
+        if (driver.sample(index) > driver.sample(index - 1))
+            return "FADE_OUT_ORDER";
     }
 
     driver.resetToFull();
@@ -29,10 +31,12 @@ const char *runEffectFadeTest(FadeTestDriver &driver)
     driver.fadeIn(1);
     if (!driver.processBlock(12000)) return "FADE_IN_INPUT";
     if (!driver.received()) return "FADE_IN_MISSING";
-    if (driver.sample(0) >= driver.sample(sampleCount - 1)) return "FADE_IN_RANGE";
+    if (driver.sample(0) >= driver.sample(sampleCount - 1))
+        return "FADE_IN_RANGE";
     if (driver.sample(sampleCount - 1) < 11999) return "FADE_IN_END";
     for (uint32_t index = 1; index < sampleCount; ++index) {
-        if (driver.sample(index) < driver.sample(index - 1)) return "FADE_IN_ORDER";
+        if (driver.sample(index) < driver.sample(index - 1))
+            return "FADE_IN_ORDER";
     }
 
     driver.fadeOut(0);

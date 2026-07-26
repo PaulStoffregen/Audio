@@ -1,22 +1,22 @@
 #include <Arduino.h>
 #include <AudioStream.h>
 
-#include "test_smoke.h"
 #include "test_registry.h"
+#include "test_smoke.h"
+
 
 namespace {
 
-enum class TestTransport
-{
+enum class TestTransport {
     Lpuart6,
     Usb,
 };
 
 TestTransport transport = TestTransport::Lpuart6;
 
-void writeLine(const char *text);
+void writeLine(const char* text);
 
-void writePolled(const char *text)
+void writePolled(const char* text)
 {
     if (transport == TestTransport::Usb) {
         Serial.write(text);
@@ -46,16 +46,16 @@ bool waitForHostRunCommand()
         while (Serial.available()) {
             const char value = static_cast<char>(Serial.read());
             if (value == '\n' || value == '\r') {
-                if (commandLength == 3 &&
-                        command[0] == 'R' &&
-                        command[1] == 'U' &&
-                        command[2] == 'N') {
+                if (commandLength == 3 && command[0] == 'R' &&
+                    command[1] == 'U' && command[2] == 'N') {
                     return true;
                 }
                 commandLength = 0;
-            } else if (commandLength < sizeof(command) - 1) {
+            }
+            else if (commandLength < sizeof(command) - 1) {
                 command[commandLength++] = value;
-            } else {
+            }
+            else {
                 commandLength = 0;
             }
         }
@@ -63,7 +63,7 @@ bool waitForHostRunCommand()
     return false;
 }
 
-void writeLine(const char *text)
+void writeLine(const char* text)
 {
     writePolled(text);
     writePolled("\r\n");
@@ -86,8 +86,8 @@ void writeUnsigned(uint32_t value)
 uint32_t blockLoadBasisPoints(uint32_t cycles)
 {
     const float load = static_cast<float>(cycles) *
-        (AUDIO_SAMPLE_RATE_EXACT * 10000.0f) /
-        (static_cast<float>(F_CPU) * AUDIO_BLOCK_SAMPLES);
+                       (AUDIO_SAMPLE_RATE_EXACT * 10000.0f) /
+                       (static_cast<float>(F_CPU) * AUDIO_BLOCK_SAMPLES);
     return static_cast<uint32_t>(load + 0.5f);
 }
 
@@ -101,10 +101,10 @@ void writeLoad(uint32_t cycles)
     writeUnsigned(fractional);
 }
 
-void writeCpuMetrics(const char *testName, const FirmwareTestResult &result)
+void writeCpuMetrics(const char* testName, const FirmwareTestResult& result)
 {
     for (size_t index = 0; index < result.cpuMetricCount; ++index) {
-        const FirmwareCpuMetric &metric = result.cpuMetrics[index];
+        const FirmwareCpuMetric& metric = result.cpuMetrics[index];
         writePolled("TEST_CPU:");
         writePolled(testName);
         writePolled(":");
@@ -132,7 +132,7 @@ void writeCpuMetrics(const char *testName, const FirmwareTestResult &result)
 [[noreturn]] void runTests(uint8_t capabilities)
 {
     size_t count = 0;
-    const FirmwareTest *tests = firmwareTests(count);
+    const FirmwareTest* tests = firmwareTests(count);
     for (size_t index = 0; index < count; ++index) {
         writePolled("TEST_RUN:");
         writeLine(tests[index].name);
@@ -160,7 +160,7 @@ void writeCpuMetrics(const char *testName, const FirmwareTestResult &result)
     stop();
 }
 
-}
+}  // namespace
 
 extern "C" FASTRUN __attribute__((used, noreturn)) void renode_test_main()
 {

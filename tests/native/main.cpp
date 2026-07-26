@@ -7,11 +7,11 @@ void tearDown() {}
 
 void testEffectFade()
 {
-    const char *failure = runEffectFadeTest();
+    const char* failure = runEffectFadeTest();
     TEST_ASSERT_NULL_MESSAGE(failure, failure);
 }
 
-int main(int, char **)
+int main(int, char**)
 {
     UNITY_BEGIN();
     RUN_TEST(testEffectFade);

@@ -17,7 +17,8 @@ extern "C" __attribute__((noinline)) uint32_t begin_cycle_measurement()
     return ARM_DWT_CYCCNT;
 }
 
-extern "C" __attribute__((noinline)) uint32_t end_cycle_measurement(uint32_t start)
+extern "C" __attribute__((noinline)) uint32_t
+end_cycle_measurement(uint32_t start)
 {
     if (renode_cycle_measurement_enabled) {
         const uint32_t cycles = renode_cycle_count_override;
@@ -27,10 +28,7 @@ extern "C" __attribute__((noinline)) uint32_t end_cycle_measurement(uint32_t sta
     return ARM_DWT_CYCCNT - start;
 }
 
-uint32_t beginCpuMeasurement()
-{
-    return begin_cycle_measurement();
-}
+uint32_t beginCpuMeasurement() { return begin_cycle_measurement(); }
 
 uint32_t endCpuMeasurement(uint32_t start)
 {
