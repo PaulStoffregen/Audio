@@ -28,32 +28,11 @@
 #include "analyze_fft256.h"
 #include "sqrt_integer.h"
 #include "utility/dspinst.h"
+#include "utility/rfft_q15.h"
 
-
-// 140312 - PAH - slightly faster copy
-__attribute__((unused))
-static void copy_to_fft_buffer(void *destination, const void *source)
+void AudioAnalyzeFFT256::init(void)
 {
-	const uint16_t *src = (const uint16_t *)source;
-	uint32_t *dst = (uint32_t *)destination;
-
-	for (int i=0; i < AUDIO_BLOCK_SAMPLES; i++) {
-		*dst++ = *src++;  // real sample plus a zero for imaginary
-	}
-}
-
-__attribute__((unused))
-static void apply_window_to_fft_buffer(void *buffer, const void *window)
-{
-	int16_t *buf = (int16_t *)buffer;
-	const int16_t *win = (int16_t *)window;;
-
-	for (int i=0; i < 256; i++) {
-		int32_t val = *buf * *win++;
-		//*buf = signed_saturate_rshift(val, 16, 15);
-		*buf = val >> 15;
-		buf += 2;
-	}
+	AudioRFFTQ15Init(fft_inst, AudioRFFTQ15Config256);
 }
 
 void AudioAnalyzeFFT256::update(void)
@@ -67,22 +46,22 @@ void AudioAnalyzeFFT256::update(void)
 		prevblock = block;
 		return;
 	}
-	copy_to_fft_buffer(buffer, prevblock->data);
-	copy_to_fft_buffer(buffer+256, block->data);
+	AudioRFFTQ15CopyAudioBlock(input, prevblock->data, window);
+	AudioRFFTQ15CopyAudioBlock(input + AUDIO_BLOCK_SAMPLES, block->data,
+		window ? window + AUDIO_BLOCK_SAMPLES : NULL);
 	//window = AudioWindowBlackmanNuttall256;
 	//window = NULL;
-	if (window) apply_window_to_fft_buffer(buffer, window);
-	arm_cfft_radix4_q15(&fft_inst, buffer);
+	arm_rfft_q15(&fft_inst, input, buffer);
 	// G. Heinzel's paper says we're supposed to average the magnitude
 	// squared, then do the square root at the end.
 	if (count == 0) {
-		for (int i=0; i < 128; i++) {
+		for (int i=0; i < OutputBinCount; i++) {
 			uint32_t tmp = *((uint32_t *)buffer + i);
 			uint32_t magsq = multiply_16tx16t_add_16bx16b(tmp, tmp);
 			sum[i] = magsq / naverage;
 		}
 	} else {
-		for (int i=0; i < 128; i++) {
+		for (int i=0; i < OutputBinCount; i++) {
 			uint32_t tmp = *((uint32_t *)buffer + i);
 			uint32_t magsq = multiply_16tx16t_add_16bx16b(tmp, tmp);
 			sum[i] += magsq / naverage;
@@ -90,7 +69,7 @@ void AudioAnalyzeFFT256::update(void)
 	}
 	if (++count == naverage) {
 		count = 0;
-		for (int i=0; i < 128; i++) {
+		for (int i=0; i < OutputBinCount; i++) {
 			output[i] = sqrt_uint32_approx(sum[i]);
 		}
 		outputflag = true;
@@ -106,16 +85,21 @@ void AudioAnalyzeFFT256::update(void)
 	}
 	if (count == 0) {
 		count = 1;
-		copy_to_fft_buffer(buffer, prevblocks[2]->data);
-		copy_to_fft_buffer(buffer+128, prevblocks[1]->data);
-		copy_to_fft_buffer(buffer+256, prevblocks[1]->data);
-		copy_to_fft_buffer(buffer+384, block->data);
-		if (window) apply_window_to_fft_buffer(buffer, window);
-		arm_cfft_radix4_q15(&fft_inst, buffer);
+		AudioRFFTQ15CopyAudioBlock(input, prevblocks[2]->data,
+			window);
+		AudioRFFTQ15CopyAudioBlock(input + AUDIO_BLOCK_SAMPLES,
+			prevblocks[1]->data,
+			window ? window + AUDIO_BLOCK_SAMPLES : NULL);
+		AudioRFFTQ15CopyAudioBlock(input + 2 * AUDIO_BLOCK_SAMPLES,
+			prevblocks[1]->data,
+			window ? window + 2 * AUDIO_BLOCK_SAMPLES : NULL);
+		AudioRFFTQ15CopyAudioBlock(input + 3 * AUDIO_BLOCK_SAMPLES, block->data,
+			window ? window + 3 * AUDIO_BLOCK_SAMPLES : NULL);
+		arm_rfft_q15(&fft_inst, input, buffer);
 	} else {
 		count = 2;
 		const uint32_t *p = (uint32_t *)buffer;
-		for (int i=0; i < 128; i++) {
+		for (int i=0; i < OutputBinCount; i++) {
 			uint32_t tmp = *p++;
 			int16_t v1 = tmp & 0xFFFF;
 			int16_t v2 = tmp >> 16;

@@ -1,0 +1,2 @@
+flash: Memory.MappedMemory @ sysbus 0x60000000
+    size: 0x200000

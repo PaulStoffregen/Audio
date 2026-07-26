@@ -1,0 +1,26 @@
+nvic: IRQControllers.NVIC @ sysbus 0xE000E000
+    systickFrequency: 600000000
+    priorityMask: 0xF0
+    IRQ -> cpu@0
+
+cpu: CPU.CortexM @ sysbus
+    cpuType: "cortex-m7"
+    nvic: nvic
+
+itcm: Memory.MappedMemory @ sysbus 0x00000000
+    size: 0x80000
+
+dtcm: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x80000
+
+ocram: Memory.MappedMemory @ sysbus 0x20200000
+    size: 0x80000
+
+ccm: Memory.MappedMemory @ sysbus 0x400FC000
+    size: 0x4000
+
+iomuxc: Memory.MappedMemory @ sysbus 0x401F8000
+    size: 0x4000
+
+lpuart6: UART.NXP_LPUART @ sysbus 0x40198000
+    IRQ -> nvic@25

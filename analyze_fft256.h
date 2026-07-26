@@ -49,9 +49,12 @@ extern const int16_t AudioWindowTukey256[];
 class AudioAnalyzeFFT256 : public AudioStream
 {
 public:
+	static const uint16_t FFTLength = 256;
+	static const uint16_t OutputBinCount = FFTLength / 2;
+
 	AudioAnalyzeFFT256() : AudioStream(1, inputQueueArray),
 	  window(AudioWindowHanning256), count(0), outputflag(false) {
-		arm_cfft_radix4_init_q15(&fft_inst, 256, 0, 1);
+		init();
 #if AUDIO_BLOCK_SAMPLES == 128
 		prevblock = NULL;
 		naverage = 8;
@@ -69,7 +72,7 @@ public:
 		return false;
 	}
 	float read(unsigned int binNumber) {
-		if (binNumber > 127) return 0.0;
+		if (binNumber >= OutputBinCount) return 0.0;
 		return (float)(output[binNumber]) * (1.0f / 16384.0f);
 	}
 	float read(unsigned int binFirst, unsigned int binLast) {
@@ -78,8 +81,8 @@ public:
 			binLast = binFirst;
 			binFirst = tmp;
 		}
-		if (binFirst > 127) return 0.0;
-		if (binLast > 127) binLast = 127;
+		if (binFirst >= OutputBinCount) return 0.0;
+		if (binLast >= OutputBinCount) binLast = OutputBinCount - 1;
 		uint32_t sum = 0;
 		do {
 			sum += output[binFirst++];
@@ -96,23 +99,25 @@ public:
 		window = w;
 	}
 	virtual void update(void);
-	uint16_t output[128] __attribute__ ((aligned (4)));
+	uint16_t output[OutputBinCount] __attribute__ ((aligned (4)));
 private:
+	void init(void);
 	const int16_t *window;
 #if AUDIO_BLOCK_SAMPLES == 128
 	audio_block_t *prevblock;
 #elif AUDIO_BLOCK_SAMPLES == 64
 	audio_block_t *prevblocks[3];
 #endif
-	int16_t buffer[512] __attribute__ ((aligned (4)));
+	int16_t input[FFTLength] __attribute__ ((aligned (4)));
+	int16_t buffer[FFTLength * 2] __attribute__ ((aligned (4)));
 #if AUDIO_BLOCK_SAMPLES == 128
-	uint32_t sum[128];
+	uint32_t sum[OutputBinCount];
 	uint8_t naverage;
 #endif
 	uint8_t count;
 	volatile bool outputflag;
 	audio_block_t *inputQueueArray[1];
-	arm_cfft_radix4_instance_q15 fft_inst;
+	arm_rfft_instance_q15 fft_inst;
 };
 
 #endif

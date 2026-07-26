@@ -1,0 +1,5 @@
+flash: Memory.MappedMemory @ sysbus 0x60000000
+    size: 0x800000
+
+psram: Memory.MappedMemory @ sysbus 0x70000000
+    size: 0x2000000

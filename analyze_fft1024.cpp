@@ -28,34 +28,12 @@
 #include "analyze_fft1024.h"
 #include "sqrt_integer.h"
 #include "utility/dspinst.h"
+#include "utility/rfft_q15.h"
 
-
-// 140312 - PAH - slightly faster copy
-#if defined(__ARM_ARCH_7EM__)
-static void copy_to_fft_buffer(void *destination, const void *source)
+void AudioAnalyzeFFT1024::init(void)
 {
-	const uint16_t *src = (const uint16_t *)source;
-	uint32_t *dst = (uint32_t *)destination;
-
-	for (int i=0; i < AUDIO_BLOCK_SAMPLES; i++) {
-		*dst++ = *src++;  // real sample plus a zero for imaginary
-	}
+	AudioRFFTQ15Init(fft_inst, AudioRFFTQ15Config1024);
 }
-
-static void apply_window_to_fft_buffer(void *buffer, const void *window)
-{
-	int16_t *buf = (int16_t *)buffer;
-	const int16_t *win = (int16_t *)window;;
-
-	for (int i=0; i < 1024; i++) {
-		int32_t val = *buf * *win++;
-		//*buf = signed_saturate_rshift(val, 16, 15);
-		*buf = val >> 15;
-		buf += 2;
-	}
-
-}
-#endif
 
 void AudioAnalyzeFFT1024::update(void)
 {
@@ -65,66 +43,38 @@ void AudioAnalyzeFFT1024::update(void)
 	if (!block) return;
 
 #if defined(__ARM_ARCH_7EM__)
-	switch (state) {
-	case 0:
-		blocklist[0] = block;
-		state = 1;
-		break;
-	case 1:
-		blocklist[1] = block;
-		state = 2;
-		break;
-	case 2:
-		blocklist[2] = block;
-		state = 3;
-		break;
-	case 3:
-		blocklist[3] = block;
-		state = 4;
-		break;
-	case 4:
-		blocklist[4] = block;
-		state = 5;
-		break;
-	case 5:
-		blocklist[5] = block;
-		state = 6;
-		break;
-	case 6:
-		blocklist[6] = block;
-		state = 7;
-		break;
-	case 7:
-		blocklist[7] = block;
-		// TODO: perhaps distribute the work over multiple update() ??
-		//       github pull requsts welcome......
-		copy_to_fft_buffer(buffer+0x000, blocklist[0]->data);
-		copy_to_fft_buffer(buffer+0x100, blocklist[1]->data);
-		copy_to_fft_buffer(buffer+0x200, blocklist[2]->data);
-		copy_to_fft_buffer(buffer+0x300, blocklist[3]->data);
-		copy_to_fft_buffer(buffer+0x400, blocklist[4]->data);
-		copy_to_fft_buffer(buffer+0x500, blocklist[5]->data);
-		copy_to_fft_buffer(buffer+0x600, blocklist[6]->data);
-		copy_to_fft_buffer(buffer+0x700, blocklist[7]->data);
-		if (window) apply_window_to_fft_buffer(buffer, window);
-		arm_cfft_radix4_q15(&fft_inst, buffer);
+	blocklist[state] = block;
+	if (state >= HopBlockCount) {
+		const uint8_t overlap = state - HopBlockCount;
+		AudioRFFTQ15CopyAudioBlock(input + overlap * AUDIO_BLOCK_SAMPLES,
+			blocklist[overlap]->data,
+			window ? window + overlap * AUDIO_BLOCK_SAMPLES : NULL);
+	}
+	AudioRFFTQ15CopyAudioBlock(input + state * AUDIO_BLOCK_SAMPLES, block->data,
+		window ? window + state * AUDIO_BLOCK_SAMPLES : NULL);
+
+	if (++state == BlockCount) {
+		if (windowChanged) {
+			for (uint8_t i=0; i < BlockCount; i++) {
+				AudioRFFTQ15CopyAudioBlock(input + i * AUDIO_BLOCK_SAMPLES,
+					blocklist[i]->data,
+					window ? window + i * AUDIO_BLOCK_SAMPLES : NULL);
+			}
+			windowChanged = false;
+		}
+		arm_rfft_q15(&fft_inst, input, buffer);
 		// TODO: support averaging multiple copies
-		for (int i=0; i < 512; i++) {
+		for (int i=0; i < OutputBinCount; i++) {
 			uint32_t tmp = *((uint32_t *)buffer + i); // real & imag
 			uint32_t magsq = multiply_16tx16t_add_16bx16b(tmp, tmp);
 			output[i] = sqrt_uint32_approx(magsq);
 		}
 		outputflag = true;
-		release(blocklist[0]);
-		release(blocklist[1]);
-		release(blocklist[2]);
-		release(blocklist[3]);
-		blocklist[0] = blocklist[4];
-		blocklist[1] = blocklist[5];
-		blocklist[2] = blocklist[6];
-		blocklist[3] = blocklist[7];
-		state = 4;
-		break;
+		for (uint8_t i=0; i < HopBlockCount; i++) {
+			release(blocklist[i]);
+			blocklist[i] = blocklist[i + HopBlockCount];
+		}
+		state = HopBlockCount;
 	}
 #else
 	release(block);

@@ -1,0 +1,36 @@
+name: Tests
+
+on:
+  pull_request:
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tests/requirements.txt
+      - run: python -m pip install -r tests/requirements.txt
+      - run: pio run -e native -t test
+
+  renode:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tests/requirements.txt
+      - run: python -m pip install -r tests/requirements.txt
+      - name: Install Renode 1.16.1
+        run: |
+          curl --fail --location --output /tmp/renode.deb \
+            https://github.com/renode/renode/releases/download/v1.16.1/renode_1.16.1_amd64.deb
+          sudo apt-get update
+          sudo apt-get install --yes /tmp/renode.deb
+      - name: Build and run configured Teensy targets
+        run: python tests/scripts/run_renode_test.py
