@@ -1,5 +1,5 @@
-/* Audio Library for Teensy 3.X
- * Copyright (c) 2014, Paul Stoffregen, paul@pjrc.com
+/* Audio Library FFT 1024 Analysis with deferred processing
+ * Copyright (c) 2026, Edgar Lubicz, edgarlubicz@gmail.com
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to
@@ -16,6 +16,7 @@
 #include "data_rfft.h"
 #include "sqrt_integer.h"
 #include "utility/rfft_q15.h"
+#include "utility/dspinst.h"
 
 namespace {
 

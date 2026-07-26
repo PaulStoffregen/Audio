@@ -1,5 +1,5 @@
-/* Audio Library for Teensy 3.X
- * Copyright (c) 2014, Paul Stoffregen, paul@pjrc.com
+/* Audio Library FFT 1024 Analysis with deferred processing
+ * Copyright (c) 2026, Edgar Lubicz, edgarlubicz@gmail.com
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
@@ -20,7 +20,6 @@
 #include <arm_math.h>
 
 #include "analyze_fft1024.h"
-
 
 #ifndef AUDIO_FFT1024_DEFERRED_BLOCKS_PER_SUBFFT
 #define AUDIO_FFT1024_DEFERRED_BLOCKS_PER_SUBFFT 2
