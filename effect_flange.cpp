@@ -113,6 +113,20 @@ boolean AudioEffectFlange::voices(int delay_offset,int d_depth,float delay_rate)
     delay_offset_idx = delay_length - 1;
     all_ok = false;
   }
+  if(delay_offset_idx >= 0) {
+    int max_depth = delay_length - 1 - delay_offset_idx;
+    if(delay_offset_idx < max_depth) {
+      max_depth = delay_offset_idx;
+    }
+    if(delay_depth > max_depth) {
+      delay_depth = max_depth;
+      all_ok = false;
+    }
+    if(delay_depth < -max_depth) {
+      delay_depth = -max_depth;
+      all_ok = false;
+    }
+  }
   l_delay_rate_index = 0;
   l_circ_idx = 0;
   return(all_ok);
@@ -126,7 +140,7 @@ void AudioEffectFlange::update(void)
   short frac;
   int idx1;
 
-  if(l_delayline == NULL)return;
+  if(l_delayline == NULL || delay_length <= 0)return;
 
   // do passthru
   if(delay_offset_idx == FLANGE_DELAY_PASSTHRU) {
@@ -173,37 +187,25 @@ void AudioEffectFlange::update(void)
       // used when calculating the sine. idx will have a value in the
       // interval [-1 , +1)
       frac = arm_sin_q15( (q15_t)((l_delay_rate_index >> 16) & 0x7fff));
-      // multiply the sin by the delay depth
-      idx = (frac * delay_depth) >> 15;
-//Serial.println(idx);
-      // Calculate the offset into the buffer
-      idx = l_circ_idx - (delay_offset_idx + idx);
-      // and adjust idx to point into the circular buffer
+      // multiply the sin by the delay depth in Q15 to obtain integer floor and fraction
+      int32_t prod = (int32_t)frac * delay_depth;
+      int idx_delta = (int)(prod >> 15);
+      int frac_q15 = (int)(prod & 0x7fff);
+//Serial.println(idx_delta);
+      // Calculate the offset into the buffer with full modulo wrap
+      idx = (l_circ_idx - (delay_offset_idx + idx_delta)) % delay_length;
       if(idx < 0) {
         idx += delay_length;
       }
-      if(idx >= delay_length) {
-        idx -= delay_length;
-      }
 
-      // Here we interpolate between two indices but if the sine was negative
-      // then we interpolate between idx and idx-1, otherwise the
-      // interpolation is between idx and idx+1
-      if(frac < 0)
-        idx1 = idx - 1;
-      else
-        idx1 = idx + 1;
-      // adjust idx1 in the circular buffer
+      // Interpolate toward the next older sample (idx - 1) using the true delay fraction
+      idx1 = idx - 1;
       if(idx1 < 0) {
         idx1 += delay_length;
       }
-      if(idx1 >= delay_length) {
-        idx1 -= delay_length;
-      }
       // Do the interpolation
-      frac = (l_delay_rate_index >> 1) &0x7fff;
-      frac = (( (int)(l_delayline[idx1] - l_delayline[idx])*frac) >> 15);
-      *bp++ = (l_delayline[l_circ_idx]+ l_delayline[idx] + frac)/2;
+      int interp = (int)(((int32_t)(l_delayline[idx1] - l_delayline[idx]) * frac_q15) >> 15);
+      *bp++ = (l_delayline[l_circ_idx] + l_delayline[idx] + interp)/2;
 
       l_delay_rate_index += delay_rate_incr;
       if(l_delay_rate_index & 0x80000000) {
